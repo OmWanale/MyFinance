@@ -1,8 +1,18 @@
 const THEME_STORAGE_KEY = "my_finance_theme";
 const VALID_THEMES = new Set(["light", "dark", "system"]);
+const SYSTEM_BAR_LIGHT = "#ffffff";
+const SYSTEM_BAR_DARK = "#0b111b";
 
 let activeMediaQuery = null;
 let activeListener = null;
+
+function syncSystemThemeColor(isDark) {
+  if (typeof document === "undefined") return;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute("content", isDark ? SYSTEM_BAR_DARK : SYSTEM_BAR_LIGHT);
+  }
+}
 
 function resolveIsDark(theme) {
   if (theme === "dark") return true;
@@ -32,18 +42,18 @@ export function applyTheme(theme = "light") {
     activeListener = null;
   }
 
-  document.documentElement.classList.toggle("dark", resolveIsDark(normalized));
-  document.documentElement.style.colorScheme = resolveIsDark(normalized)
-    ? "dark"
-    : "light";
+  const isDark = resolveIsDark(normalized);
+  document.documentElement.classList.toggle("dark", isDark);
+  document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+  syncSystemThemeColor(isDark);
 
   if (normalized === "system" && typeof window !== "undefined" && window.matchMedia) {
     activeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
     activeListener = (event) => {
-      document.documentElement.classList.toggle("dark", Boolean(event.matches));
-      document.documentElement.style.colorScheme = event.matches
-        ? "dark"
-        : "light";
+      const matches = Boolean(event.matches);
+      document.documentElement.classList.toggle("dark", matches);
+      document.documentElement.style.colorScheme = matches ? "dark" : "light";
+      syncSystemThemeColor(matches);
     };
     activeMediaQuery.addEventListener?.("change", activeListener);
   }
