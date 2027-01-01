@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   formatPaiseToInr,
   getTodayInIst,
@@ -48,7 +48,7 @@ const INV_TYPES = [
 const INV_LABELS = Object.fromEntries(INV_TYPES);
 
 export function InvestmentsPage() {
-  const { getCsrfToken, refreshPendingSyncCount } = useAuth();
+  const { refreshPendingSyncCount } = useAuth();
   const [data, setData] = useState({ items: [], allocation: [], summary: { activeCount: 0, totalInvestedPaise: "0", totalValuePaise: "0", gainLossPaise: "0", gainLossDisplay: "—" } });
   const [netWorth, setNetWorth] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -62,6 +62,8 @@ export function InvestmentsPage() {
   const [invested, setInvested] = useState("");
   const [currentVal, setCurrentVal] = useState("");
   const [purchaseDate, setPurchaseDate] = useState(getTodayInIst());
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const refresh = useCallback(async (signal) => {
     const [inv, nw] = await Promise.all([
@@ -88,14 +90,16 @@ export function InvestmentsPage() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError("");
+    submittingRef.current = true;
+    setIsSubmitting(true);
     try {
       const investedAmountPaise = rupeesToPaiseString(invested || "0", { allowZero: true });
       const currentValuePaise = rupeesToPaiseString(currentVal || "0", { allowZero: true });
-      const token = await getCsrfToken().catch(() => null);
       await createInvestment(
         { name: name.trim(), type, investedAmountPaise, currentValuePaise, purchaseDate },
-        token
+        null
       );
       setName("");
       setInvested("");
@@ -104,37 +108,47 @@ export function InvestmentsPage() {
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add holding.");
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
   const handleUpdateValuation = async (e) => {
     e.preventDefault();
-    if (!valTarget) return;
+    if (!valTarget || submittingRef.current) return;
     setError("");
+    submittingRef.current = true;
+    setIsSubmitting(true);
     try {
       const currentValuePaise = rupeesToPaiseString(newValuation, { allowZero: true });
-      const token = await getCsrfToken().catch(() => null);
       await updateInvestment(
         valTarget.id,
         { currentValuePaise, valuationDate: getTodayInIst() },
-        token
+        null
       );
       setValTarget(null);
       setNewValuation("");
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update valuation.");
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
   const handleDelete = async (inv) => {
+    if (submittingRef.current) return;
     setError("");
+    submittingRef.current = true;
     try {
-      const token = await getCsrfToken().catch(() => null);
-      await deleteInvestment(inv.id, token);
+      await deleteInvestment(inv.id, null);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to archive holding.");
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -276,8 +290,11 @@ export function InvestmentsPage() {
               <div className="space-y-1.5"><Label htmlFor="inv-val">Current value (₹)</Label><Input id="inv-val" inputMode="decimal" value={currentVal} onChange={(e) => setCurrentVal(e.target.value)} placeholder="55000" /></div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>Cancel</Button>
-              <Button type="submit">Save Holding</Button>
+              <Button type="button" variant="outline" onClick={() => setFormOpen(false)} disabled={isSubmitting}>Cancel</Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="animate-spin" aria-hidden="true" />}
+                Save Holding
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -287,10 +304,13 @@ export function InvestmentsPage() {
         <DialogContent>
           <DialogHeader><DialogTitle>Update Manual Valuation</DialogTitle><DialogDescription>{valTarget?.name}</DialogDescription></DialogHeader>
           <form onSubmit={handleUpdateValuation} className="space-y-4">
-            <div className="space-y-1.5"><Label htmlFor="new-val">Current value (₹)</Label><Input id="new-val" inputMode="decimal" value={newValuation} onChange={(e) => setNewValuation(e.target.value)} required placeholder="60000" /></div>
+            <div className="space-y-1.5"><Label htmlFor="new-val">Current value (₹)</Label><Input id="new-val" inputMode="decimal" value={newValuation} onChange={(e) => setNewValuation(e.target.value)} required placeholder="60000" disabled={isSubmitting} /></div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setValTarget(null)}>Cancel</Button>
-              <Button type="submit">Update Valuation</Button>
+              <Button type="button" variant="outline" onClick={() => setValTarget(null)} disabled={isSubmitting}>Cancel</Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="animate-spin" aria-hidden="true" />}
+                Update Valuation
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

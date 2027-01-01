@@ -318,11 +318,10 @@ export function SavingsPage() {
   }, []);
 
   const handleSaveGoal = async (payload) => {
-    const token = await getCsrfToken();
     if (editingGoal) {
-      await updateSavingsGoal(editingGoal.id, payload, token);
+      await updateSavingsGoal(editingGoal.id, payload, null);
     } else {
-      await createSavingsGoal(payload, token);
+      await createSavingsGoal(payload, null);
     }
     await refresh();
     if (selectedGoal && editingGoal?.id === selectedGoal.id) {
@@ -338,8 +337,7 @@ export function SavingsPage() {
   };
 
   const handleStatusChange = async (goal, status) => {
-    const token = await getCsrfToken();
-    const updated = await updateSavingsGoal(goal.id, { status }, token);
+    const updated = await updateSavingsGoal(goal.id, { status }, null);
     await refresh();
     if (selectedGoal?.id === updated.id) setSelectedGoal(updated);
   };
@@ -347,8 +345,7 @@ export function SavingsPage() {
   const handleArchiveConfirm = async () => {
     setBusy(true);
     try {
-      const token = await getCsrfToken();
-      await archiveSavingsGoal(archivingGoal.id, token);
+      await archiveSavingsGoal(archivingGoal.id, null);
       setArchivingGoal(null);
       await refresh();
       if (selectedGoal?.id === archivingGoal.id) {
@@ -364,8 +361,7 @@ export function SavingsPage() {
   const handleDeleteConfirm = async () => {
     setBusy(true);
     try {
-      const token = await getCsrfToken();
-      await archiveSavingsGoal(deletingGoal.id, token, { permanent: true });
+      await archiveSavingsGoal(deletingGoal.id, null, { permanent: true });
       if (selectedGoal?.id === deletingGoal.id) setSelectedGoal(null);
       setDeletingGoal(null);
       await refresh();

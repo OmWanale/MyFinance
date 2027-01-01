@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API_ROUTES } from "@my-finance/shared";
 import { AuthContext } from "@/hooks/use-auth.js";
 import {
@@ -9,6 +9,7 @@ import {
   registerUser,
   requestJson
 } from "@/lib/api-client.js";
+import { clearAllFormDraftsForUser } from "@/lib/form-drafts.js";
 import {
   OPERATION_STATUSES,
   abortUserSync,
@@ -27,7 +28,12 @@ import {
   loadOfflineSessionProfile,
   saveOfflineSessionProfile
 } from "@/lib/offline-session.js";
+import { recordDiagnosticEvent } from "@/lib/reload-diagnostics.js";
 import { saveAndApplyTheme } from "@/lib/theme.js";
+
+const VISIBILITY_SYNC_COOLDOWN_MS = 15_000;
+const LOCAL_WRITE_SYNC_DEBOUNCE_MS = 350;
+const PERIODIC_SYNC_INTERVAL_MS = 90_000;
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -41,123 +47,218 @@ export function AuthProvider({ children }) {
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const userRef = useRef(user);
+  const csrfTokenRef = useRef(csrfToken);
+  const isOfflineSessionRef = useRef(isOfflineSession);
+  const conflictsSigRef = useRef("");
+  const lastAutoSyncMsRef = useRef(0);
+  const debouncedSyncTimerRef = useRef(null);
+  const syncedToastTimerRef = useRef(null);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+  useEffect(() => {
+    csrfTokenRef.current = csrfToken;
+  }, [csrfToken]);
+  useEffect(() => {
+    isOfflineSessionRef.current = isOfflineSession;
+  }, [isOfflineSession]);
+
   const loadLocalSyncState = useCallback(async (userId) => {
     const db = await openUserDatabase(userId);
     const repos = createLocalRepositories(db, userId);
-    const [pendingCount, failedOps, unresolvedConflicts, cursorMeta] = await Promise.all([
-      repos.pendingOperations.countPending(),
-      repos.pendingOperations.listByStatus(OPERATION_STATUSES.FAILED),
-      repos.syncConflicts.listUnresolved(),
-      repos.syncMetadata.get("global_pull_cursor")
-    ]);
-    setPendingSyncCount(pendingCount);
-    setFailedSyncCount(failedOps.length);
-    setConflicts(unresolvedConflicts);
-    if (cursorMeta?.lastSyncedAt) {
-      setLastSyncedAt(cursorMeta.lastSyncedAt);
+    const [pendingCount, failedOps, unresolvedConflicts, cursorMeta] =
+      await Promise.all([
+        repos.pendingOperations.countPending(),
+        repos.pendingOperations.listByStatus(OPERATION_STATUSES.FAILED),
+        repos.syncConflicts.listUnresolved(),
+        repos.syncMetadata.get("global_pull_cursor")
+      ]);
+
+    const nextConflictSig = unresolvedConflicts
+      .map((c) => c.conflictId)
+      .join(",");
+
+    setPendingSyncCount((prev) => (prev === pendingCount ? prev : pendingCount));
+    setFailedSyncCount((prev) =>
+      prev === failedOps.length ? prev : failedOps.length
+    );
+    if (conflictsSigRef.current !== nextConflictSig) {
+      conflictsSigRef.current = nextConflictSig;
+      setConflicts(unresolvedConflicts);
     }
-    return { db, repos, pendingCount, failedCount: failedOps.length, unresolvedConflicts };
+    if (cursorMeta?.lastSyncedAt) {
+      setLastSyncedAt((prev) =>
+        prev === cursorMeta.lastSyncedAt ? prev : cursorMeta.lastSyncedAt
+      );
+    }
+
+    return {
+      db,
+      repos,
+      pendingCount,
+      failedCount: failedOps.length,
+      unresolvedConflicts
+    };
   }, []);
 
-  const initLocalDbForUser = useCallback(async (userId) => {
-    try {
-      await loadLocalSyncState(userId);
-      tryRegisterBackgroundSync();
-    } catch {
-      // Never block authentication if IndexedDB is restricted in a browsing context.
-    }
-  }, [loadLocalSyncState]);
+  const initLocalDbForUser = useCallback(
+    async (userId) => {
+      try {
+        await loadLocalSyncState(userId);
+        tryRegisterBackgroundSync();
+      } catch {
+        // Never block authentication if IndexedDB is restricted in a browsing context.
+      }
+    },
+    [loadLocalSyncState]
+  );
 
   const refreshPendingSyncCount = useCallback(async () => {
     try {
-      if (!user?.id) {
-        setPendingSyncCount(0);
-        setConflicts([]);
+      const uid = userRef.current?.id;
+      if (!uid) {
+        setPendingSyncCount((prev) => (prev === 0 ? prev : 0));
+        if (conflictsSigRef.current !== "") {
+          conflictsSigRef.current = "";
+          setConflicts([]);
+        }
         return 0;
       }
-      const { pendingCount } = await loadLocalSyncState(user.id);
+      const { pendingCount } = await loadLocalSyncState(uid);
       return pendingCount;
     } catch {
       return 0;
     }
-  }, [user, loadLocalSyncState]);
+  }, [loadLocalSyncState]);
 
   const getCsrfToken = useCallback(async () => {
-    if (csrfToken) return csrfToken;
+    if (csrfTokenRef.current) return csrfTokenRef.current;
+    if (isBrowserOffline()) return null;
     const token = await fetchCsrfToken();
+    csrfTokenRef.current = token;
     setCsrfToken(token);
     return token;
-  }, [csrfToken]);
+  }, []);
 
-  const syncNow = useCallback(async (overrideUserId = null) => {
-    const targetUserId = overrideUserId ?? user?.id;
-    if (!targetUserId) return { skipped: true };
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      setSyncStatus("idle");
-      return { skipped: true, offline: true };
-    }
+  const syncNow = useCallback(
+    async (overrideUserId = null, options = {}) => {
+      const silent = Boolean(options?.silent);
+      const targetUserId = overrideUserId ?? userRef.current?.id;
+      if (!targetUserId) return { skipped: true };
+      if (isBrowserOffline()) {
+        if (!silent) setSyncStatus((prev) => (prev === "idle" ? prev : "idle"));
+        return { skipped: true, offline: true };
+      }
 
-    setSyncStatus("syncing");
-    setSyncError("");
-    try {
-      const db = await openUserDatabase(targetUserId);
-      const repos = createLocalRepositories(db, targetUserId);
-      const result = await runBidirectionalSync(targetUserId, {
-        repos,
-        fetchJson: requestJson,
-        getCsrfToken
-      });
-      await loadLocalSyncState(targetUserId);
-      if (result.aborted) {
-        return result;
-      }
-      if (result.syncedAt) {
-        setLastSyncedAt(result.syncedAt);
-      }
-      if (result.conflictCount > 0) {
-        setSyncStatus("conflict");
-      } else if (result.push?.failed > 0) {
-        setSyncStatus("error");
-        setSyncError(`${result.push.failed} operation(s) failed validation and were preserved locally.`);
-      } else {
-        setSyncStatus("synced");
-        window.setTimeout(() => {
-          setSyncStatus((prev) => (prev === "synced" ? "idle" : prev));
-        }, 4000);
-      }
-      return result;
-    } catch (error) {
-      if (error?.status === 401) {
-        // Session expired/revoked: stop syncing, close DB handle without deleting
-        // unsynced local operations, and clear private in-memory auth state.
-        abortUserSync(targetUserId);
-        await closeActiveDatabase().catch(() => {});
-        setUser(null);
-        setCsrfToken(null);
-        setPendingSyncCount(0);
-        setFailedSyncCount(0);
-        setConflicts([]);
-        setSyncStatus("idle");
+      if (!silent) {
+        setSyncStatus("syncing");
         setSyncError("");
-        return { skipped: true, reason: "Session expired." };
       }
-      setSyncStatus("error");
-      setSyncError(error instanceof Error ? error.message : "Synchronization failed.");
-      await loadLocalSyncState(targetUserId).catch(() => {});
-      return { skipped: false, error };
-    }
-  }, [user, getCsrfToken, loadLocalSyncState]);
 
-  const resolveConflict = useCallback(async (conflictId, choice) => {
-    if (!user?.id) return;
-    const db = await openUserDatabase(user.id);
-    const repos = createLocalRepositories(db, user.id);
-    await resolveSyncConflict(repos, conflictId, choice);
-    await loadLocalSyncState(user.id);
-    if (choice === "keep_local") {
-      void syncNow(user.id);
-    }
-  }, [user, loadLocalSyncState, syncNow]);
+      try {
+        const db = await openUserDatabase(targetUserId);
+        const repos = createLocalRepositories(db, targetUserId);
+        const result = await runBidirectionalSync(targetUserId, {
+          repos,
+          fetchJson: requestJson,
+          getCsrfToken
+        });
+        await loadLocalSyncState(targetUserId);
+
+        if (result.aborted) {
+          return result;
+        }
+        if (result.syncedAt) {
+          setLastSyncedAt((prev) =>
+            prev === result.syncedAt ? prev : result.syncedAt
+          );
+        }
+
+        const hadChanges =
+          (result.push?.pushed ?? 0) > 0 || (result.pull?.applied ?? 0) > 0;
+
+        if (result.conflictCount > 0) {
+          setSyncStatus("conflict");
+        } else if (result.push?.failed > 0) {
+          setSyncStatus("error");
+          setSyncError(
+            `${result.push.failed} operation(s) failed validation and were preserved locally.`
+          );
+        } else if (!silent || hadChanges) {
+          setSyncStatus("synced");
+          setSyncError("");
+          if (syncedToastTimerRef.current) {
+            window.clearTimeout(syncedToastTimerRef.current);
+          }
+          syncedToastTimerRef.current = window.setTimeout(() => {
+            setSyncStatus((prev) => (prev === "synced" ? "idle" : prev));
+            syncedToastTimerRef.current = null;
+          }, 3000);
+        } else {
+          setSyncStatus((prev) => (prev === "idle" ? prev : "idle"));
+        }
+
+        return result;
+      } catch (error) {
+        if (error?.status === 401) {
+          recordDiagnosticEvent("sync_401_session_expired", silent ? "background" : "manual");
+          // During background sync, NEVER unmount active forms or kick the user
+          // to /login mid-entry. Preserve pending ops and mark session offline.
+          abortUserSync(targetUserId);
+          setCsrfToken(null);
+          csrfTokenRef.current = null;
+          setIsOfflineSession(true);
+          setSyncStatus("error");
+          setSyncError(
+            "Server session expired. Your local entries are safe — reconnect and sign in again to sync."
+          );
+          return { skipped: true, reason: "Session expired." };
+        }
+        if (!silent || !isNetworkError(error)) {
+          setSyncStatus("error");
+          setSyncError(
+            error instanceof Error ? error.message : "Synchronization failed."
+          );
+        }
+        await loadLocalSyncState(targetUserId).catch(() => {});
+        return { skipped: false, error };
+      }
+    },
+    [getCsrfToken, loadLocalSyncState]
+  );
+
+  const scheduleBackgroundSync = useCallback(
+    (userId) => {
+      if (!userId || isBrowserOffline()) return;
+      if (debouncedSyncTimerRef.current) {
+        window.clearTimeout(debouncedSyncTimerRef.current);
+      }
+      debouncedSyncTimerRef.current = window.setTimeout(() => {
+        debouncedSyncTimerRef.current = null;
+        if (userRef.current?.id === userId && !isBrowserOffline()) {
+          void syncNow(userId, { silent: true });
+        }
+      }, LOCAL_WRITE_SYNC_DEBOUNCE_MS);
+    },
+    [syncNow]
+  );
+
+  const resolveConflict = useCallback(
+    async (conflictId, choice) => {
+      const uid = userRef.current?.id;
+      if (!uid) return;
+      const db = await openUserDatabase(uid);
+      const repos = createLocalRepositories(db, uid);
+      await resolveSyncConflict(repos, conflictId, choice);
+      await loadLocalSyncState(uid);
+      if (choice === "keep_local") {
+        void syncNow(uid, { silent: false });
+      }
+    },
+    [loadLocalSyncState, syncNow]
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -169,6 +270,7 @@ export function AuthProvider({ children }) {
         const cachedUser = loadOfflineSessionProfile();
         if (!controller.signal.aborted) {
           if (cachedUser) {
+            recordDiagnosticEvent("auth_offline_restore", "cached_profile");
             setUser(cachedUser);
             setIsOfflineSession(true);
             void initLocalDbForUser(cachedUser.id);
@@ -210,9 +312,9 @@ export function AuthProvider({ children }) {
       } catch (error) {
         if (controller.signal.aborted) return;
         if (isNetworkError(error)) {
-          // Network unreachable even though navigator.onLine reported true.
           const cachedUser = loadOfflineSessionProfile();
           if (cachedUser) {
+            recordDiagnosticEvent("auth_network_error_fallback", "cached_profile");
             setUser(cachedUser);
             setCsrfToken(null);
             setIsOfflineSession(true);
@@ -220,8 +322,8 @@ export function AuthProvider({ children }) {
             return;
           }
         }
-        // Genuine 401/403 or no cached session: require online login.
         if (error?.status === 401 || error?.status === 403) {
+          recordDiagnosticEvent("auth_hydrate_rejected", String(error.status));
           clearOfflineSessionProfile();
         }
         setUser(null);
@@ -236,49 +338,74 @@ export function AuthProvider({ children }) {
 
     void hydrateSession();
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (debouncedSyncTimerRef.current) {
+        window.clearTimeout(debouncedSyncTimerRef.current);
+      }
+      if (syncedToastTimerRef.current) {
+        window.clearTimeout(syncedToastTimerRef.current);
+      }
+    };
   }, [initLocalDbForUser]);
 
-  const login = useCallback(async (credentials) => {
-    const data = await loginUser(credentials);
-    saveOfflineSessionProfile(data.user);
-    await initLocalDbForUser(data.user.id);
-    setUser(data.user);
-    setCsrfToken(data.csrfToken);
-    setIsOfflineSession(false);
-    return data.user;
-  }, [initLocalDbForUser]);
+  const login = useCallback(
+    async (credentials) => {
+      const data = await loginUser(credentials);
+      saveOfflineSessionProfile(data.user);
+      await initLocalDbForUser(data.user.id);
+      setUser(data.user);
+      setCsrfToken(data.csrfToken);
+      setIsOfflineSession(false);
+      setSyncError("");
+      setSyncStatus("idle");
+      return data.user;
+    },
+    [initLocalDbForUser]
+  );
 
-  const register = useCallback(async (payload) => {
-    const data = await registerUser(payload);
-    saveOfflineSessionProfile(data.user);
-    await initLocalDbForUser(data.user.id);
-    setUser(data.user);
-    setCsrfToken(data.csrfToken);
-    setIsOfflineSession(false);
-    return data.user;
-  }, [initLocalDbForUser]);
+  const register = useCallback(
+    async (payload) => {
+      const data = await registerUser(payload);
+      saveOfflineSessionProfile(data.user);
+      await initLocalDbForUser(data.user.id);
+      setUser(data.user);
+      setCsrfToken(data.csrfToken);
+      setIsOfflineSession(false);
+      setSyncError("");
+      setSyncStatus("idle");
+      return data.user;
+    },
+    [initLocalDbForUser]
+  );
 
   const logout = useCallback(async () => {
+    const uid = userRef.current?.id;
     try {
       if (!isBrowserOffline()) {
-        let activeToken = csrfToken;
+        let activeToken = csrfTokenRef.current;
         if (!activeToken) {
           activeToken = await fetchCsrfToken();
         }
         await logoutUser(activeToken);
       }
     } catch (error) {
-      // Allow explicit logout cleanly when offline, unreachable, or already 401.
       if (error?.status !== 401 && !isNetworkError(error)) {
         throw error;
       }
     } finally {
-      // Cancel any in-flight sync for this user, clear offline profile metadata,
-      // and close DB handle WITHOUT deleting unsynced pending offline operations.
-      if (user?.id) abortUserSync(user.id);
+      if (debouncedSyncTimerRef.current) {
+        window.clearTimeout(debouncedSyncTimerRef.current);
+        debouncedSyncTimerRef.current = null;
+      }
+      if (uid) {
+        abortUserSync(uid);
+        clearAllFormDraftsForUser(uid);
+      }
+      recordDiagnosticEvent("auth_explicit_logout", "user_initiated");
       clearOfflineSessionProfile();
       await closeActiveDatabase().catch(() => {});
+      conflictsSigRef.current = "";
       setUser(null);
       setCsrfToken(null);
       setIsOfflineSession(false);
@@ -289,27 +416,34 @@ export function AuthProvider({ children }) {
       setSyncError("");
       setLastSyncedAt(null);
     }
-  }, [csrfToken, user]);
+  }, []);
 
-  // Subscribe to reactive Dexie sync queue / conflict events so counters update
-  // immediately after every local mutation across all financial modules.
+  // Reactive Dexie sync queue / conflict listener: updates counters immediately
+  // and schedules a debounced silent background push when new ops are queued online.
+  const activeUserId = user?.id ?? null;
+
   useEffect(() => {
-    if (!user?.id) return undefined;
+    if (!activeUserId) return undefined;
     return subscribeSyncStateChange((detail) => {
-      if (!detail?.userId || detail.userId === user.id) {
+      if (!detail?.userId || detail.userId === activeUserId) {
         if (detail?.kind === "op_enqueued") {
           tryRegisterBackgroundSync();
+          if (!isBrowserOffline() && !isOfflineSessionRef.current) {
+            scheduleBackgroundSync(activeUserId);
+          }
         }
-        void loadLocalSyncState(user.id).catch(() => {});
+        void loadLocalSyncState(activeUserId).catch(() => {});
       }
     });
-  }, [user, loadLocalSyncState]);
+  }, [activeUserId, loadLocalSyncState, scheduleBackgroundSync]);
 
-  // Automatic foreground sync on launch, reconnect, tab visibility, and interval.
+  // Automatic foreground sync on reconnect, cooled-down visibility return, and interval.
+  // Depends strictly on primitive `activeUserId` so listeners stay stable across renders.
   useEffect(() => {
-    if (!user?.id) return undefined;
+    if (!activeUserId) return undefined;
+
     const onOnline = async () => {
-      if (isOfflineSession) {
+      if (isOfflineSessionRef.current) {
         try {
           const verifiedUser = await fetchCurrentUser();
           const token = await fetchCsrfToken();
@@ -317,39 +451,48 @@ export function AuthProvider({ children }) {
           setUser(verifiedUser);
           setCsrfToken(token);
           setIsOfflineSession(false);
+          setSyncError("");
         } catch (err) {
           if (err?.status === 401) {
-            abortUserSync(user.id);
-            clearOfflineSessionProfile();
-            await closeActiveDatabase().catch(() => {});
-            setUser(null);
-            setCsrfToken(null);
-            setIsOfflineSession(false);
+            recordDiagnosticEvent("reconnect_401_expired", "preserved_local_state");
+            setSyncStatus("error");
+            setSyncError(
+              "Server session expired. Your local entries are safe — please sign in again to sync."
+            );
             return;
           }
           return;
         }
       }
-      void syncNow(user.id);
+      lastAutoSyncMsRef.current = Date.now();
+      void syncNow(activeUserId, { silent: true });
     };
+
     const onVisibility = () => {
-      if (document.visibilityState === "visible" && navigator.onLine !== false) {
-        void syncNow(user.id);
+      if (document.visibilityState !== "visible" || isBrowserOffline()) return;
+      const now = Date.now();
+      if (now - lastAutoSyncMsRef.current < VISIBILITY_SYNC_COOLDOWN_MS) {
+        return;
       }
+      lastAutoSyncMsRef.current = now;
+      void syncNow(activeUserId, { silent: true });
     };
+
     window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onVisibility);
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible" && navigator.onLine !== false) {
-        void syncNow(user.id);
+      if (document.visibilityState === "visible" && !isBrowserOffline()) {
+        lastAutoSyncMsRef.current = Date.now();
+        void syncNow(activeUserId, { silent: true });
       }
-    }, 60_000);
+    }, PERIODIC_SYNC_INTERVAL_MS);
+
     return () => {
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(interval);
     };
-  }, [user, isOfflineSession, syncNow]);
+  }, [activeUserId, syncNow]);
 
   const refreshUser = useCallback(async () => {
     const currentUser = await fetchCurrentUser();

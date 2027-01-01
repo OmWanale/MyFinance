@@ -5,8 +5,10 @@ import {
   createOfflineRecord,
   deleteOfflineRecord,
   getActiveLocalRepos,
+  hasPendingEntityOps,
   isBrowserOffline,
   isNetworkError,
+  mergeLocalPendingIntoServerList,
   readOfflineLiabilities,
   recordOfflineLiabilityPayment,
   updateOfflineRecord
@@ -14,7 +16,11 @@ import {
 
 export async function listLiabilities(signal) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (
+    repos &&
+    (isBrowserOffline() ||
+      (await hasPendingEntityOps(repos, ["liability", "liabilityPayment"])))
+  ) {
     return readOfflineLiabilities(repos);
   }
   try {
@@ -29,6 +35,8 @@ export async function listLiabilities(signal) {
         "liabilities",
         data.items
       ).catch(() => {});
+      const items = await mergeLocalPendingIntoServerList(repos.liabilities, data.items);
+      return { ...data, items };
     }
     return data;
   } catch (error) {
@@ -41,110 +49,62 @@ export async function listLiabilities(signal) {
 
 export async function createLiability(payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos) {
     return createOfflineRecord(repos.liabilities, {
       ...payload,
       isArchived: false,
       payments: []
     });
   }
-  try {
-    const data = await requestJson(API_ROUTES.LIABILITIES, {
-      method: "POST",
-      headers: { [CSRF_HEADER_NAME]: csrfToken },
-      body: JSON.stringify(payload)
-    });
-    const record = data?.liability ?? data;
-    if (repos && record?.id) {
-      await repos.liabilities.upsertFromServer(record).catch(() => {});
-    }
-    return record;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return createOfflineRecord(repos.liabilities, {
-        ...payload,
-        isArchived: false,
-        payments: []
-      });
-    }
-    throw error;
-  }
+  const data = await requestJson(API_ROUTES.LIABILITIES, {
+    method: "POST",
+    headers: { [CSRF_HEADER_NAME]: csrfToken },
+    body: JSON.stringify(payload)
+  });
+  return data?.liability ?? data;
 }
 
 export async function updateLiability(liabilityId, payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  try {
-    const data = await requestJson(
-      `${API_ROUTES.LIABILITIES}/${encodeURIComponent(liabilityId)}`,
-      {
-        method: "PATCH",
-        headers: { [CSRF_HEADER_NAME]: csrfToken },
-        body: JSON.stringify(payload)
-      }
-    );
-    const record = data?.liability ?? data;
-    if (repos && record?.id) {
-      await repos.liabilities.upsertFromServer(record).catch(() => {});
-    }
-    return record;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return updateOfflineRecord(repos.liabilities, liabilityId, payload);
-    }
-    throw error;
+  if (repos) {
+    return updateOfflineRecord(repos.liabilities, liabilityId, payload);
   }
+  const data = await requestJson(
+    `${API_ROUTES.LIABILITIES}/${encodeURIComponent(liabilityId)}`,
+    {
+      method: "PATCH",
+      headers: { [CSRF_HEADER_NAME]: csrfToken },
+      body: JSON.stringify(payload)
+    }
+  );
+  return data?.liability ?? data;
 }
 
 export async function deleteLiability(liabilityId, csrfToken) {
   const repos = getActiveLocalRepos();
-  try {
-    const data = await requestJson(
-      `${API_ROUTES.LIABILITIES}/${encodeURIComponent(liabilityId)}`,
-      {
-        method: "DELETE",
-        headers: { [CSRF_HEADER_NAME]: csrfToken }
-      }
-    );
-    if (repos) {
-      const local =
-        (await repos.liabilities.getByLocalId(liabilityId)) ??
-        (await repos.liabilities.getByServerId(liabilityId));
-      if (local) {
-        await repos.liabilities.softDeleteLocal(local.localId).catch(() => {});
-      }
-    }
-    return data;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return deleteOfflineRecord(repos.liabilities, liabilityId);
-    }
-    throw error;
+  if (repos) {
+    return deleteOfflineRecord(repos.liabilities, liabilityId);
   }
+  return requestJson(
+    `${API_ROUTES.LIABILITIES}/${encodeURIComponent(liabilityId)}`,
+    {
+      method: "DELETE",
+      headers: { [CSRF_HEADER_NAME]: csrfToken }
+    }
+  );
 }
 
 export async function recordLiabilityPayment(liabilityId, payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos) {
     return recordOfflineLiabilityPayment(repos, liabilityId, payload);
   }
-  try {
-    const data = await requestJson(
-      `${API_ROUTES.LIABILITIES}/${encodeURIComponent(liabilityId)}/payments`,
-      {
-        method: "POST",
-        headers: { [CSRF_HEADER_NAME]: csrfToken },
-        body: JSON.stringify(payload)
-      }
-    );
-    const record = data?.liability;
-    if (repos && record?.id) {
-      await repos.liabilities.upsertFromServer(record).catch(() => {});
+  return requestJson(
+    `${API_ROUTES.LIABILITIES}/${encodeURIComponent(liabilityId)}/payments`,
+    {
+      method: "POST",
+      headers: { [CSRF_HEADER_NAME]: csrfToken },
+      body: JSON.stringify(payload)
     }
-    return data;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return recordOfflineLiabilityPayment(repos, liabilityId, payload);
-    }
-    throw error;
-  }
+  );
 }

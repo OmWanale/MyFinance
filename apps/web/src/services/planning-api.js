@@ -5,8 +5,10 @@ import {
   createOfflineRecord,
   deleteOfflineRecord,
   getActiveLocalRepos,
+  hasPendingEntityOps,
   isBrowserOffline,
   isNetworkError,
+  mergeLocalPendingIntoServerList,
   updateOfflineRecord
 } from "@/lib/local-db/index.js";
 
@@ -57,7 +59,7 @@ async function readLocalRecurringSummary(repos) {
 export async function listSavingsGoals({ includeArchived = true, signal } = {}) {
   const qs = includeArchived ? "" : "?includeArchived=false";
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos && (isBrowserOffline() || (await hasPendingEntityOps(repos, ["savingsGoal"])))) {
     return readLocalSavingsGoalsSummary(repos);
   }
   try {
@@ -69,6 +71,8 @@ export async function listSavingsGoals({ includeArchived = true, signal } = {}) 
         "savingsGoals",
         data.items
       ).catch(() => {});
+      const items = await mergeLocalPendingIntoServerList(repos.savingsGoals, data.items);
+      return { ...data, items };
     }
     return data;
   } catch (error) {
@@ -109,7 +113,7 @@ export async function getSavingsGoal(goalId, signal) {
 
 export async function createSavingsGoal(payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos) {
     return createOfflineRecord(repos.savingsGoals, {
       ...payload,
       savedAmountPaise: "0",
@@ -121,81 +125,44 @@ export async function createSavingsGoal(payload, csrfToken) {
       timeline: []
     });
   }
-  try {
-    const data = await requestJson(API_ROUTES.SAVINGS_GOALS, {
-      method: "POST",
-      headers: { [CSRF_HEADER_NAME]: csrfToken },
-      body: JSON.stringify(payload)
-    });
-    if (repos && data?.goal) {
-      await repos.savingsGoals.upsertFromServer(data.goal).catch(() => {});
-    }
-    return data.goal;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return createOfflineRecord(repos.savingsGoals, {
-        ...payload,
-        savedAmountPaise: "0",
-        remainingAmountPaise: payload.targetAmountPaise,
-        percentageDisplay: "0.0%",
-        progressBarPercent: 0,
-        status: "ACTIVE",
-        entries: [],
-        timeline: []
-      });
-    }
-    throw error;
-  }
+  const data = await requestJson(API_ROUTES.SAVINGS_GOALS, {
+    method: "POST",
+    headers: { [CSRF_HEADER_NAME]: csrfToken },
+    body: JSON.stringify(payload)
+  });
+  return data.goal;
 }
 
 export async function updateSavingsGoal(goalId, payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos) {
     return updateOfflineRecord(repos.savingsGoals, goalId, payload);
   }
-  try {
-    const data = await requestJson(
-      `${API_ROUTES.SAVINGS_GOALS}/${encodeURIComponent(goalId)}`,
-      {
-        method: "PATCH",
-        headers: { [CSRF_HEADER_NAME]: csrfToken },
-        body: JSON.stringify(payload)
-      }
-    );
-    if (repos && data?.goal) {
-      await repos.savingsGoals.upsertFromServer(data.goal).catch(() => {});
+  const data = await requestJson(
+    `${API_ROUTES.SAVINGS_GOALS}/${encodeURIComponent(goalId)}`,
+    {
+      method: "PATCH",
+      headers: { [CSRF_HEADER_NAME]: csrfToken },
+      body: JSON.stringify(payload)
     }
-    return data.goal;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return updateOfflineRecord(repos.savingsGoals, goalId, payload);
-    }
-    throw error;
-  }
+  );
+  return data.goal;
 }
 
 export async function archiveSavingsGoal(goalId, csrfToken, { permanent = false } = {}) {
   const qs = permanent ? "?permanent=true" : "";
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos) {
     if (permanent) return deleteOfflineRecord(repos.savingsGoals, goalId);
     return updateOfflineRecord(repos.savingsGoals, goalId, { status: "ARCHIVED" });
   }
-  try {
-    return await requestJson(
-      `${API_ROUTES.SAVINGS_GOALS}/${encodeURIComponent(goalId)}${qs}`,
-      {
-        method: "DELETE",
-        headers: { [CSRF_HEADER_NAME]: csrfToken }
-      }
-    );
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      if (permanent) return deleteOfflineRecord(repos.savingsGoals, goalId);
-      return updateOfflineRecord(repos.savingsGoals, goalId, { status: "ARCHIVED" });
+  return requestJson(
+    `${API_ROUTES.SAVINGS_GOALS}/${encodeURIComponent(goalId)}${qs}`,
+    {
+      method: "DELETE",
+      headers: { [CSRF_HEADER_NAME]: csrfToken }
     }
-    throw error;
-  }
+  );
 }
 
 export async function recordGoalEntry(goalId, payload, csrfToken) {
@@ -217,7 +184,10 @@ export async function recordGoalEntry(goalId, payload, csrfToken) {
 // ---- Recurring Transactions ----
 export async function listRecurringSchedules(signal) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (
+    repos &&
+    (isBrowserOffline() || (await hasPendingEntityOps(repos, ["recurringTransaction"])))
+  ) {
     return readLocalRecurringSummary(repos);
   }
   try {
@@ -229,6 +199,11 @@ export async function listRecurringSchedules(signal) {
         "recurringTransactions",
         data.items
       ).catch(() => {});
+      const items = await mergeLocalPendingIntoServerList(
+        repos.recurringTransactions,
+        data.items
+      );
+      return { ...data, items };
     }
     return data;
   } catch (error) {
@@ -241,81 +216,46 @@ export async function listRecurringSchedules(signal) {
 
 export async function createRecurringSchedule(payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos) {
     return createOfflineRecord(repos.recurringTransactions, {
       ...payload,
       nextOccurrenceDate: payload.startDate,
       status: "ACTIVE"
     });
   }
-  try {
-    const data = await requestJson(API_ROUTES.RECURRING, {
-      method: "POST",
-      headers: { [CSRF_HEADER_NAME]: csrfToken },
-      body: JSON.stringify(payload)
-    });
-    if (repos && data?.schedule) {
-      await repos.recurringTransactions.upsertFromServer(data.schedule).catch(() => {});
-    }
-    return data.schedule;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return createOfflineRecord(repos.recurringTransactions, {
-        ...payload,
-        nextOccurrenceDate: payload.startDate,
-        status: "ACTIVE"
-      });
-    }
-    throw error;
-  }
+  const data = await requestJson(API_ROUTES.RECURRING, {
+    method: "POST",
+    headers: { [CSRF_HEADER_NAME]: csrfToken },
+    body: JSON.stringify(payload)
+  });
+  return data.schedule;
 }
 
 export async function updateRecurringSchedule(id, payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos) {
     return updateOfflineRecord(repos.recurringTransactions, id, payload);
   }
-  try {
-    const data = await requestJson(
-      `${API_ROUTES.RECURRING}/${encodeURIComponent(id)}`,
-      {
-        method: "PATCH",
-        headers: { [CSRF_HEADER_NAME]: csrfToken },
-        body: JSON.stringify(payload)
-      }
-    );
-    if (repos && data?.schedule) {
-      await repos.recurringTransactions.upsertFromServer(data.schedule).catch(() => {});
+  const data = await requestJson(
+    `${API_ROUTES.RECURRING}/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: { [CSRF_HEADER_NAME]: csrfToken },
+      body: JSON.stringify(payload)
     }
-    return data.schedule;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return updateOfflineRecord(repos.recurringTransactions, id, payload);
-    }
-    throw error;
-  }
+  );
+  return data.schedule;
 }
 
 export async function cancelRecurringSchedule(id, csrfToken) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos) {
     return updateOfflineRecord(repos.recurringTransactions, id, { status: "CANCELLED" });
   }
-  try {
-    const data = await requestJson(`${API_ROUTES.RECURRING}/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-      headers: { [CSRF_HEADER_NAME]: csrfToken }
-    });
-    if (repos && data?.schedule) {
-      await repos.recurringTransactions.upsertFromServer(data.schedule).catch(() => {});
-    }
-    return data;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return updateOfflineRecord(repos.recurringTransactions, id, { status: "CANCELLED" });
-    }
-    throw error;
-  }
+  return requestJson(`${API_ROUTES.RECURRING}/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { [CSRF_HEADER_NAME]: csrfToken }
+  });
 }
 
 export async function skipRecurringOccurrence(id, csrfToken) {

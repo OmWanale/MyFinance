@@ -32,7 +32,7 @@ import {
 } from "@/services/accounts-api.js";
 
 export function AccountsPage() {
-  const { getCsrfToken } = useAuth();
+  const { csrfToken } = useAuth();
   const [accounts, setAccounts] = useState([]);
   const [summary, setSummary] = useState({
     activeCount: 0,
@@ -136,11 +136,10 @@ export function AccountsPage() {
   };
 
   const handleSaveAccount = async (payload) => {
-    const token = await getCsrfToken();
     if (editingAccount) {
-      await updateAccount(editingAccount.id, payload, token);
+      await updateAccount(editingAccount.id, payload, csrfToken);
     } else {
-      await createAccount(payload, token);
+      await createAccount(payload, csrfToken);
     }
     await refreshAccounts();
     if (selectedAccountId && editingAccount?.id === selectedAccountId) {
@@ -153,8 +152,7 @@ export function AccountsPage() {
     if (!archivingAccount) return;
     setIsArchiving(true);
     try {
-      const token = await getCsrfToken();
-      await archiveAccount(archivingAccount.id, token);
+      await archiveAccount(archivingAccount.id, csrfToken);
       setArchivingAccount(null);
       await refreshAccounts();
       if (selectedAccountId === archivingAccount.id) {
@@ -172,8 +170,7 @@ export function AccountsPage() {
 
   const handleRestore = async (account) => {
     try {
-      const token = await getCsrfToken();
-      await updateAccount(account.id, { isArchived: false }, token);
+      await updateAccount(account.id, { isArchived: false }, csrfToken);
       await refreshAccounts();
       if (selectedAccountId === account.id) {
         const updated = await getAccountDetails(selectedAccountId);

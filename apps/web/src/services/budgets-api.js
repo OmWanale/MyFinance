@@ -5,8 +5,10 @@ import {
   createOfflineRecord,
   deleteOfflineRecord,
   getActiveLocalRepos,
+  hasPendingEntityOps,
   isBrowserOffline,
   isNetworkError,
+  mergeLocalPendingIntoServerList,
   readOfflineBudgets,
   updateOfflineRecord
 } from "@/lib/local-db/index.js";
@@ -17,7 +19,7 @@ export async function listBudgets({ includeArchived = true, signal } = {}) {
   const suffix = params.toString() ? `?${params.toString()}` : "";
   const repos = getActiveLocalRepos();
 
-  if (repos && isBrowserOffline()) {
+  if (repos && (isBrowserOffline() || (await hasPendingEntityOps(repos, ["budget", "transaction"])))) {
     return readOfflineBudgets(repos);
   }
 
@@ -33,6 +35,8 @@ export async function listBudgets({ includeArchived = true, signal } = {}) {
         "budgets",
         data.items
       ).catch(() => {});
+      const items = await mergeLocalPendingIntoServerList(repos.budgets, data.items);
+      return { ...data, items };
     }
     return data;
   } catch (error) {
@@ -67,79 +71,57 @@ export async function getBudgetDetails(budgetId, signal) {
 
 export async function createBudget(payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  try {
-    const data = await requestJson(API_ROUTES.BUDGETS, {
-      method: "POST",
-      headers: { [CSRF_HEADER_NAME]: csrfToken },
-      body: JSON.stringify(payload)
+  if (repos) {
+    return createOfflineRecord(repos.budgets, {
+      ...payload,
+      isArchived: false
     });
-    if (repos && data?.budget) {
-      await repos.budgets.upsertFromServer(data.budget).catch(() => {});
-    }
-    return data.budget;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return createOfflineRecord(repos.budgets, {
-        ...payload,
-        isArchived: false
-      });
-    }
-    throw error;
   }
+  const data = await requestJson(API_ROUTES.BUDGETS, {
+    method: "POST",
+    headers: { [CSRF_HEADER_NAME]: csrfToken },
+    body: JSON.stringify(payload)
+  });
+  return data.budget;
 }
 
 export async function updateBudget(budgetId, payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  try {
-    const data = await requestJson(
-      `${API_ROUTES.BUDGETS}/${encodeURIComponent(budgetId)}`,
-      {
-        method: "PATCH",
-        headers: { [CSRF_HEADER_NAME]: csrfToken },
-        body: JSON.stringify(payload)
-      }
-    );
-    if (repos && data?.budget) {
-      await repos.budgets.upsertFromServer(data.budget).catch(() => {});
-    }
-    return data.budget;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return updateOfflineRecord(repos.budgets, budgetId, payload);
-    }
-    throw error;
+  if (repos) {
+    return updateOfflineRecord(repos.budgets, budgetId, payload);
   }
+  const data = await requestJson(
+    `${API_ROUTES.BUDGETS}/${encodeURIComponent(budgetId)}`,
+    {
+      method: "PATCH",
+      headers: { [CSRF_HEADER_NAME]: csrfToken },
+      body: JSON.stringify(payload)
+    }
+  );
+  return data.budget;
 }
 
 export async function archiveBudget(budgetId, csrfToken) {
   const repos = getActiveLocalRepos();
-  try {
-    return await requestJson(`${API_ROUTES.BUDGETS}/${encodeURIComponent(budgetId)}`, {
-      method: "DELETE",
-      headers: { [CSRF_HEADER_NAME]: csrfToken }
-    });
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return updateOfflineRecord(repos.budgets, budgetId, { isArchived: true });
-    }
-    throw error;
+  if (repos) {
+    return updateOfflineRecord(repos.budgets, budgetId, { isArchived: true });
   }
+  return requestJson(`${API_ROUTES.BUDGETS}/${encodeURIComponent(budgetId)}`, {
+    method: "DELETE",
+    headers: { [CSRF_HEADER_NAME]: csrfToken }
+  });
 }
 
 export async function deleteArchivedBudget(budgetId, csrfToken) {
   const repos = getActiveLocalRepos();
-  try {
-    return await requestJson(
-      `${API_ROUTES.BUDGETS}/${encodeURIComponent(budgetId)}?permanent=true`,
-      {
-        method: "DELETE",
-        headers: { [CSRF_HEADER_NAME]: csrfToken }
-      }
-    );
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return deleteOfflineRecord(repos.budgets, budgetId);
-    }
-    throw error;
+  if (repos) {
+    return deleteOfflineRecord(repos.budgets, budgetId);
   }
+  return requestJson(
+    `${API_ROUTES.BUDGETS}/${encodeURIComponent(budgetId)}?permanent=true`,
+    {
+      method: "DELETE",
+      headers: { [CSRF_HEADER_NAME]: csrfToken }
+    }
+  );
 }

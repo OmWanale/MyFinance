@@ -52,10 +52,12 @@ export function SettingsPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
+  const userId = user?.id ?? null;
+
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([
-      getSettings({ fallbackUser: user, signal: controller.signal }),
+      getSettings({ fallbackUser: userId ? { id: userId, name: user?.name ?? "", email: user?.email ?? "" } : null, signal: controller.signal }),
       listAccounts({ includeArchived: false, signal: controller.signal }),
       listCategories({ includeArchived: false, signal: controller.signal }).catch(() => [])
     ])
@@ -86,7 +88,10 @@ export function SettingsPage() {
         if (!controller.signal.aborted) setIsLoading(false);
       });
     return () => controller.abort();
-  }, [user]);
+    // Only re-fetch settings when the authenticated user ID changes, never on
+    // harmless profile object reference updates that would overwrite unsaved edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   const flash = (msg) => {
     setError("");

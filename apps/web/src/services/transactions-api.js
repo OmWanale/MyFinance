@@ -6,8 +6,10 @@ import {
   createOfflineRecord,
   deleteOfflineRecord,
   getActiveLocalRepos,
+  hasPendingEntityOps,
   isBrowserOffline,
   isNetworkError,
+  mergeLocalPendingIntoServerList,
   readOfflineTransactions,
   updateOfflineRecord
 } from "@/lib/local-db/index.js";
@@ -22,7 +24,7 @@ export async function listTransactions(query = {}, signal) {
   const suffix = params.toString() ? `?${params.toString()}` : "";
   const repos = getActiveLocalRepos();
 
-  if (repos && isBrowserOffline()) {
+  if (repos && (isBrowserOffline() || (await hasPendingEntityOps(repos, ["transaction"])))) {
     return readOfflineTransactions(repos, query);
   }
 
@@ -38,6 +40,8 @@ export async function listTransactions(query = {}, signal) {
         "transactions",
         data.items
       ).catch(() => {});
+      const items = await mergeLocalPendingIntoServerList(repos.transactions, data.items);
+      return { ...data, items };
     }
     return data;
   } catch (error) {
@@ -77,74 +81,50 @@ export async function createTransaction(payload, csrfToken) {
   const clientRequestId = payload.clientRequestId ?? createLocalId("off");
   const body = { ...payload, clientRequestId };
 
-  try {
-    const data = await requestJson(API_ROUTES.TRANSACTIONS, {
-      method: "POST",
-      headers: { [CSRF_HEADER_NAME]: csrfToken },
-      body: JSON.stringify(body)
+  // Local-first write: persists immediately to Dexie (~10ms) with unique
+  // idempotency key; background sync uploads to PostgreSQL cleanly.
+  if (repos) {
+    return createOfflineRecord(repos.transactions, {
+      ...body,
+      accountLocalId: payload.accountId ?? null,
+      toAccountLocalId: payload.toAccountId ?? null
     });
-    if (repos && data?.transaction) {
-      await repos.transactions.upsertFromServer(data.transaction).catch(() => {});
-    }
-    return data.transaction;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return createOfflineRecord(repos.transactions, {
-        ...body,
-        accountLocalId: payload.accountId ?? null,
-        toAccountLocalId: payload.toAccountId ?? null
-      });
-    }
-    throw error;
   }
+
+  const data = await requestJson(API_ROUTES.TRANSACTIONS, {
+    method: "POST",
+    headers: { [CSRF_HEADER_NAME]: csrfToken },
+    body: JSON.stringify(body)
+  });
+  return data.transaction;
 }
 
 export async function updateTransaction(transactionId, payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  try {
-    const data = await requestJson(
-      `${API_ROUTES.TRANSACTIONS}/${encodeURIComponent(transactionId)}`,
-      {
-        method: "PATCH",
-        headers: { [CSRF_HEADER_NAME]: csrfToken },
-        body: JSON.stringify(payload)
-      }
-    );
-    if (repos && data?.transaction) {
-      await repos.transactions.upsertFromServer(data.transaction).catch(() => {});
-    }
-    return data.transaction;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return updateOfflineRecord(repos.transactions, transactionId, payload);
-    }
-    throw error;
+  if (repos) {
+    return updateOfflineRecord(repos.transactions, transactionId, payload);
   }
+  const data = await requestJson(
+    `${API_ROUTES.TRANSACTIONS}/${encodeURIComponent(transactionId)}`,
+    {
+      method: "PATCH",
+      headers: { [CSRF_HEADER_NAME]: csrfToken },
+      body: JSON.stringify(payload)
+    }
+  );
+  return data.transaction;
 }
 
 export async function deleteTransaction(transactionId, csrfToken) {
   const repos = getActiveLocalRepos();
-  try {
-    const result = await requestJson(
-      `${API_ROUTES.TRANSACTIONS}/${encodeURIComponent(transactionId)}`,
-      {
-        method: "DELETE",
-        headers: { [CSRF_HEADER_NAME]: csrfToken }
-      }
-    );
-    if (repos) {
-      const local =
-        (await repos.transactions.getByServerId(transactionId)) ??
-        (await repos.transactions.getByLocalId(transactionId));
-      if (local) {
-        await repos.transactions.hardDeleteLocal(local.localId).catch(() => {});
-      }
-    }
-    return result;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return deleteOfflineRecord(repos.transactions, transactionId);
-    }
-    throw error;
+  if (repos) {
+    return deleteOfflineRecord(repos.transactions, transactionId);
   }
+  return requestJson(
+    `${API_ROUTES.TRANSACTIONS}/${encodeURIComponent(transactionId)}`,
+    {
+      method: "DELETE",
+      headers: { [CSRF_HEADER_NAME]: csrfToken }
+    }
+  );
 }

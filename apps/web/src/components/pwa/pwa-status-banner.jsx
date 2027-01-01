@@ -11,6 +11,8 @@ import {
   DialogTitle
 } from "@/components/ui/dialog";
 import { useAuth } from "@/hooks/use-auth.js";
+import { hasActiveFormDrafts } from "@/lib/form-drafts.js";
+import { recordDiagnosticEvent } from "@/lib/reload-diagnostics.js";
 
 function formatSyncTime(iso) {
   if (!iso) return "";
@@ -66,7 +68,11 @@ export function PwaStatusBanner() {
     let isMounted = true;
     const handleControllerChange = () => {
       if (refreshingRef.current) {
+        recordDiagnosticEvent("sw_manual_update_reload", "user_accepted");
         window.location.reload();
+      } else {
+        // Never force a reload while the user is actively using the app.
+        recordDiagnosticEvent("sw_controllerchange_ignored", "active_session");
       }
     };
 
@@ -114,6 +120,17 @@ export function PwaStatusBanner() {
 
   const handleUpdate = () => {
     if (!waitingWorker) return;
+    if (syncStatus === "syncing") {
+      // Do not interrupt active synchronization writes.
+      return;
+    }
+    if (hasActiveFormDrafts()) {
+      const ok = window.confirm(
+        "You have an active unsaved form draft. Updating will reload the page (drafts are kept in this tab when possible). Update now?"
+      );
+      if (!ok) return;
+    }
+    recordDiagnosticEvent("sw_update_clicked", "skip_waiting_sent");
     refreshingRef.current = true;
     waitingWorker.postMessage({ type: "SKIP_WAITING" });
   };

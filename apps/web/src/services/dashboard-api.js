@@ -3,6 +3,7 @@ import { requestJson } from "@/lib/api-client.js";
 import {
   cacheServerSnapshot,
   getActiveLocalRepos,
+  hasPendingEntityOps,
   isBrowserOffline,
   isNetworkError,
   readOfflineDashboard
@@ -18,7 +19,11 @@ export async function fetchDashboardOverview(query = {}, signal) {
   const suffix = params.toString() ? `?${params.toString()}` : "";
   const repos = getActiveLocalRepos();
 
-  if (repos && isBrowserOffline()) {
+  if (
+    repos &&
+    (isBrowserOffline() ||
+      (await hasPendingEntityOps(repos, ["account", "transaction", "budget"])))
+  ) {
     return readOfflineDashboard(repos, query);
   }
 

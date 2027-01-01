@@ -4,8 +4,10 @@ import {
   cacheServerSnapshot,
   createOfflineRecord,
   getActiveLocalRepos,
+  hasPendingEntityOps,
   isBrowserOffline,
   isNetworkError,
+  mergeLocalPendingIntoServerList,
   readOfflineAccounts,
   updateOfflineRecord
 } from "@/lib/local-db/index.js";
@@ -16,7 +18,7 @@ export async function listAccounts({ includeArchived = true, signal } = {}) {
   const suffix = params.toString() ? `?${params.toString()}` : "";
   const repos = getActiveLocalRepos();
 
-  if (repos && isBrowserOffline()) {
+  if (repos && (isBrowserOffline() || (await hasPendingEntityOps(repos, ["account", "transaction"])))) {
     return readOfflineAccounts(repos);
   }
 
@@ -32,6 +34,8 @@ export async function listAccounts({ includeArchived = true, signal } = {}) {
         "accounts",
         data.items
       ).catch(() => {});
+      const items = await mergeLocalPendingIntoServerList(repos.accounts, data.items);
+      return { ...data, items };
     }
     return data;
   } catch (error) {
@@ -66,80 +70,49 @@ export async function getAccountDetails(accountId, signal) {
 
 export async function createAccount(payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  // Local-first write: commits atomically to Dexie (~10ms), updates UI immediately,
+  // and triggers debounced silent background sync via AuthProvider.
+  if (repos) {
     return createOfflineRecord(repos.accounts, {
       ...payload,
       isArchived: false
     });
   }
-  try {
-    const data = await requestJson(API_ROUTES.ACCOUNTS, {
-      method: "POST",
-      headers: { [CSRF_HEADER_NAME]: csrfToken },
-      body: JSON.stringify(payload)
-    });
-    if (repos && data?.account) {
-      await repos.accounts.upsertFromServer(data.account).catch(() => {});
-    }
-    return data.account;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return createOfflineRecord(repos.accounts, {
-        ...payload,
-        isArchived: false
-      });
-    }
-    throw error;
-  }
+  const data = await requestJson(API_ROUTES.ACCOUNTS, {
+    method: "POST",
+    headers: { [CSRF_HEADER_NAME]: csrfToken },
+    body: JSON.stringify(payload)
+  });
+  return data.account;
 }
 
 export async function updateAccount(accountId, payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos) {
     return updateOfflineRecord(repos.accounts, accountId, payload);
   }
-  try {
-    const data = await requestJson(
-      `${API_ROUTES.ACCOUNTS}/${encodeURIComponent(accountId)}`,
-      {
-        method: "PATCH",
-        headers: { [CSRF_HEADER_NAME]: csrfToken },
-        body: JSON.stringify(payload)
-      }
-    );
-    if (repos && data?.account) {
-      await repos.accounts.upsertFromServer(data.account).catch(() => {});
+  const data = await requestJson(
+    `${API_ROUTES.ACCOUNTS}/${encodeURIComponent(accountId)}`,
+    {
+      method: "PATCH",
+      headers: { [CSRF_HEADER_NAME]: csrfToken },
+      body: JSON.stringify(payload)
     }
-    return data.account;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return updateOfflineRecord(repos.accounts, accountId, payload);
-    }
-    throw error;
-  }
+  );
+  return data.account;
 }
 
 export async function archiveAccount(accountId, csrfToken) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos) {
     return updateOfflineRecord(repos.accounts, accountId, { isArchived: true });
   }
-  try {
-    const data = await requestJson(
-      `${API_ROUTES.ACCOUNTS}/${encodeURIComponent(accountId)}`,
-      {
-        method: "DELETE",
-        headers: { [CSRF_HEADER_NAME]: csrfToken }
-      }
-    );
-    if (repos && data?.account) {
-      await repos.accounts.upsertFromServer(data.account).catch(() => {});
+  const data = await requestJson(
+    `${API_ROUTES.ACCOUNTS}/${encodeURIComponent(accountId)}`,
+    {
+      method: "DELETE",
+      headers: { [CSRF_HEADER_NAME]: csrfToken }
     }
-    return data.account;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return updateOfflineRecord(repos.accounts, accountId, { isArchived: true });
-    }
-    throw error;
-  }
+  );
+  return data.account;
 }

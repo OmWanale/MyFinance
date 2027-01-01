@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
@@ -21,6 +21,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/hooks/use-auth.js";
+import {
+  clearFormDraft,
+  loadFormDraft,
+  saveFormDraft
+} from "@/lib/form-drafts.js";
 
 function getTodayIso() {
   const now = new Date();
@@ -39,27 +45,60 @@ function TransactionFormFields({
   onCancel,
   onSubmit
 }) {
+  const { user } = useAuth();
   const isEditing = Boolean(transaction);
+  const draftKey = isEditing ? null : `tx_${initialType}`;
+  const [initialDraft] = useState(() =>
+    draftKey ? loadFormDraft(draftKey, { userId: user?.id }) : null
+  );
 
-  const [type, setType] = useState(transaction?.type ?? initialType);
+  const [type, setType] = useState(
+    transaction?.type ?? initialDraft?.type ?? initialType
+  );
   const [amount, setAmount] = useState(
-    transaction ? paiseToRupeesInput(transaction.amountPaise) : ""
+    transaction
+      ? paiseToRupeesInput(transaction.amountPaise)
+      : (initialDraft?.amount ?? "")
   );
   const [accountId, setAccountId] = useState(
     transaction?.accountId ??
+      initialDraft?.accountId ??
       accounts.find((account) => !account.isArchived)?.id ??
       ""
   );
-  const [toAccountId, setToAccountId] = useState(transaction?.toAccountId ?? "");
-  const [categoryId, setCategoryId] = useState(transaction?.categoryId ?? "");
-  const [date, setDate] = useState(transaction?.date ?? getTodayIso());
-  const [description, setDescription] = useState(transaction?.description ?? "");
-  const [notes, setNotes] = useState(transaction?.notes ?? "");
+  const [toAccountId, setToAccountId] = useState(
+    transaction?.toAccountId ?? initialDraft?.toAccountId ?? ""
+  );
+  const [categoryId, setCategoryId] = useState(
+    transaction?.categoryId ?? initialDraft?.categoryId ?? ""
+  );
+  const [date, setDate] = useState(
+    transaction?.date ?? initialDraft?.date ?? getTodayIso()
+  );
+  const [description, setDescription] = useState(
+    transaction?.description ?? initialDraft?.description ?? ""
+  );
+  const [notes, setNotes] = useState(
+    transaction?.notes ?? initialDraft?.notes ?? ""
+  );
   const [paymentMethod, setPaymentMethod] = useState(
-    transaction?.paymentMethod ?? "UPI"
+    transaction?.paymentMethod ?? initialDraft?.paymentMethod ?? "UPI"
   );
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+
+  // Persist non-secret draft for new transactions so entered values survive
+  // harmless remounts, route changes, or Android tab suspension.
+  useEffect(() => {
+    if (!draftKey) return;
+    if (!amount && !description && !notes) return;
+    saveFormDraft(
+      draftKey,
+      { type, amount, accountId, toAccountId, categoryId, date, description, notes, paymentMethod },
+      { userId: user?.id }
+    );
+  }, [draftKey, user?.id, type, amount, accountId, toAccountId, categoryId, date, description, notes, paymentMethod]);
 
   const selectableAccounts = useMemo(
     () =>
@@ -91,6 +130,7 @@ function TransactionFormFields({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submittingRef.current) return;
     setError("");
 
     let amountPaise;
@@ -141,9 +181,11 @@ function TransactionFormFields({
       paymentMethod
     };
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       await onSubmit(payload);
+      if (draftKey) clearFormDraft(draftKey, { userId: user?.id });
       onCancel();
     } catch (submitError) {
       setError(
@@ -152,6 +194,7 @@ function TransactionFormFields({
           : "Unable to save transaction."
       );
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

@@ -252,9 +252,8 @@ export function RecurringPage() {
   }, []);
 
   const handleSave = async (payload) => {
-    const token = await getCsrfToken();
-    if (editing) await updateRecurringSchedule(editing.id, payload, token);
-    else await createRecurringSchedule(payload, token);
+    if (editing) await updateRecurringSchedule(editing.id, payload, null);
+    else await createRecurringSchedule(payload, null);
     await refresh();
   };
 

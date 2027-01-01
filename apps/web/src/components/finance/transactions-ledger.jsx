@@ -45,7 +45,7 @@ export function TransactionsLedger({
   defaultFormType = "EXPENSE",
   defaultCategoryType = "EXPENSE"
 }) {
-  const { getCsrfToken } = useAuth();
+  const { csrfToken } = useAuth();
   const [accounts, setAccounts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [transactions, setTransactions] = useState([]);
@@ -208,11 +208,10 @@ export function TransactionsLedger({
   ]);
 
   const handleSaveTransaction = async (payload) => {
-    const token = await getCsrfToken();
     if (editingTx) {
-      await updateTransaction(editingTx.id, payload, token);
+      await updateTransaction(editingTx.id, payload, csrfToken);
     } else {
-      await createTransaction(payload, token);
+      await createTransaction(payload, csrfToken);
     }
     await Promise.all([refreshTransactions(), refreshMetadata()]);
   };
@@ -221,8 +220,7 @@ export function TransactionsLedger({
     if (!deletingTx) return;
     setIsDeleting(true);
     try {
-      const token = await getCsrfToken();
-      await deleteTransaction(deletingTx.id, token);
+      await deleteTransaction(deletingTx.id, csrfToken);
       setDeletingTx(null);
       await Promise.all([refreshTransactions(), refreshMetadata()]);
     } catch (err) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   formatPaiseToInr,
   getTodayInIst,
@@ -45,7 +45,7 @@ const LIB_TYPES = [
 const LIB_LABELS = Object.fromEntries(LIB_TYPES);
 
 export function LiabilitiesPage() {
-  const { getCsrfToken, refreshPendingSyncCount } = useAuth();
+  const { refreshPendingSyncCount } = useAuth();
   const [data, setData] = useState({ items: [], summary: { activeCount: 0, totalPrincipalPaise: "0", totalOutstandingPaise: "0", totalRepaidPaise: "0" } });
   const [accounts, setAccounts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -64,6 +64,8 @@ export function LiabilitiesPage() {
 
   const [payAmount, setPayAmount] = useState("");
   const [payAccountId, setPayAccountId] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const refresh = useCallback(async (signal) => {
     const [lib, acc] = await Promise.all([
@@ -90,12 +92,14 @@ export function LiabilitiesPage() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError("");
+    submittingRef.current = true;
+    setIsSubmitting(true);
     try {
       const principalPaise = rupeesToPaiseString(principal);
       const outstandingPaise = rupeesToPaiseString(outstanding || principal, { allowZero: true });
       const interestRateBps = Math.round(Number(ratePercent || 0) * 100);
-      const token = await getCsrfToken().catch(() => null);
       await createLiability(
         {
           name: name.trim(),
@@ -107,7 +111,7 @@ export function LiabilitiesPage() {
           dueDayOfMonth: dueDay ? Number(dueDay) : null,
           startDate
         },
-        token
+        null
       );
       setName("");
       setPrincipal("");
@@ -116,16 +120,20 @@ export function LiabilitiesPage() {
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add liability.");
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
   const handlePayment = async (e) => {
     e.preventDefault();
-    if (!payTarget) return;
+    if (!payTarget || submittingRef.current) return;
     setError("");
+    submittingRef.current = true;
+    setIsSubmitting(true);
     try {
       const amountPaise = rupeesToPaiseString(payAmount);
-      const token = await getCsrfToken().catch(() => null);
       await recordLiabilityPayment(
         payTarget.id,
         {
@@ -133,7 +141,7 @@ export function LiabilitiesPage() {
           date: getTodayInIst(),
           accountId: payAccountId || null
         },
-        token
+        null
       );
       setPayTarget(null);
       setPayAmount("");
@@ -141,6 +149,9 @@ export function LiabilitiesPage() {
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Payment failed.");
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -234,8 +245,11 @@ export function LiabilitiesPage() {
               <div className="space-y-1.5"><Label htmlFor="lib-start">Start date</Label><Input id="lib-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>Cancel</Button>
-              <Button type="submit">Save Liability</Button>
+              <Button type="button" variant="outline" onClick={() => setFormOpen(false)} disabled={isSubmitting}>Cancel</Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="animate-spin" aria-hidden="true" />}
+                Save Liability
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -245,17 +259,20 @@ export function LiabilitiesPage() {
         <DialogContent>
           <DialogHeader><DialogTitle>Record Payment</DialogTitle><DialogDescription>{payTarget ? `Outstanding: ${formatPaiseToInr(payTarget.outstandingPaise)}` : ""}</DialogDescription></DialogHeader>
           <form onSubmit={handlePayment} className="space-y-4">
-            <div className="space-y-1.5"><Label htmlFor="pay-amt">Payment amount (₹)</Label><Input id="pay-amt" inputMode="decimal" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} required /></div>
+            <div className="space-y-1.5"><Label htmlFor="pay-amt">Payment amount (₹)</Label><Input id="pay-amt" inputMode="decimal" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} required disabled={isSubmitting} /></div>
             <div className="space-y-1.5">
               <Label htmlFor="pay-acc">Deduct from account (optional)</Label>
-              <Select id="pay-acc" value={payAccountId} onChange={(e) => setPayAccountId(e.target.value)}>
+              <Select id="pay-acc" value={payAccountId} onChange={(e) => setPayAccountId(e.target.value)} disabled={isSubmitting}>
                 <option value="">Record payment only</option>
                 {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </Select>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setPayTarget(null)}>Cancel</Button>
-              <Button type="submit">Record Payment</Button>
+              <Button type="button" variant="outline" onClick={() => setPayTarget(null)} disabled={isSubmitting}>Cancel</Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="animate-spin" aria-hidden="true" />}
+                Record Payment
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

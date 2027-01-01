@@ -5,8 +5,10 @@ import {
   createOfflineRecord,
   deleteOfflineRecord,
   getActiveLocalRepos,
+  hasPendingEntityOps,
   isBrowserOffline,
   isNetworkError,
+  mergeLocalPendingIntoServerList,
   readOfflineInvestments,
   readOfflineNetWorth,
   updateOfflineRecord
@@ -14,7 +16,7 @@ import {
 
 export async function listInvestments(signal) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos && (isBrowserOffline() || (await hasPendingEntityOps(repos, ["investment"])))) {
     return readOfflineInvestments(repos);
   }
   try {
@@ -29,6 +31,8 @@ export async function listInvestments(signal) {
         "investments",
         data.items
       ).catch(() => {});
+      const items = await mergeLocalPendingIntoServerList(repos.investments, data.items);
+      return { ...data, items };
     }
     return data;
   } catch (error) {
@@ -41,6 +45,13 @@ export async function listInvestments(signal) {
 
 export async function getNetWorth(signal) {
   const repos = getActiveLocalRepos();
+  if (
+    repos &&
+    (isBrowserOffline() ||
+      (await hasPendingEntityOps(repos, ["account", "transaction", "investment", "liability"])))
+  ) {
+    return readOfflineNetWorth(repos);
+  }
   try {
     return await requestJson(API_ROUTES.NET_WORTH, {
       method: "GET",
@@ -56,7 +67,7 @@ export async function getNetWorth(signal) {
 
 export async function createInvestment(payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  if (repos && isBrowserOffline()) {
+  if (repos) {
     return createOfflineRecord(repos.investments, {
       ...payload,
       isArchived: false,
@@ -68,81 +79,40 @@ export async function createInvestment(payload, csrfToken) {
       ]
     });
   }
-  try {
-    const data = await requestJson(API_ROUTES.INVESTMENTS, {
-      method: "POST",
-      headers: { [CSRF_HEADER_NAME]: csrfToken },
-      body: JSON.stringify(payload)
-    });
-    const record = data?.investment ?? data;
-    if (repos && record?.id) {
-      await repos.investments.upsertFromServer(record).catch(() => {});
-    }
-    return record;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return createOfflineRecord(repos.investments, {
-        ...payload,
-        isArchived: false,
-        valuations: [
-          {
-            valuePaise: payload.currentValuePaise,
-            valuationDate: payload.purchaseDate
-          }
-        ]
-      });
-    }
-    throw error;
-  }
+  const data = await requestJson(API_ROUTES.INVESTMENTS, {
+    method: "POST",
+    headers: { [CSRF_HEADER_NAME]: csrfToken },
+    body: JSON.stringify(payload)
+  });
+  return data?.investment ?? data;
 }
 
 export async function updateInvestment(investmentId, payload, csrfToken) {
   const repos = getActiveLocalRepos();
-  try {
-    const data = await requestJson(
-      `${API_ROUTES.INVESTMENTS}/${encodeURIComponent(investmentId)}`,
-      {
-        method: "PATCH",
-        headers: { [CSRF_HEADER_NAME]: csrfToken },
-        body: JSON.stringify(payload)
-      }
-    );
-    const record = data?.investment ?? data;
-    if (repos && record?.id) {
-      await repos.investments.upsertFromServer(record).catch(() => {});
-    }
-    return record;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return updateOfflineRecord(repos.investments, investmentId, payload);
-    }
-    throw error;
+  if (repos) {
+    return updateOfflineRecord(repos.investments, investmentId, payload);
   }
+  const data = await requestJson(
+    `${API_ROUTES.INVESTMENTS}/${encodeURIComponent(investmentId)}`,
+    {
+      method: "PATCH",
+      headers: { [CSRF_HEADER_NAME]: csrfToken },
+      body: JSON.stringify(payload)
+    }
+  );
+  return data?.investment ?? data;
 }
 
 export async function deleteInvestment(investmentId, csrfToken) {
   const repos = getActiveLocalRepos();
-  try {
-    const data = await requestJson(
-      `${API_ROUTES.INVESTMENTS}/${encodeURIComponent(investmentId)}`,
-      {
-        method: "DELETE",
-        headers: { [CSRF_HEADER_NAME]: csrfToken }
-      }
-    );
-    if (repos) {
-      const local =
-        (await repos.investments.getByLocalId(investmentId)) ??
-        (await repos.investments.getByServerId(investmentId));
-      if (local) {
-        await repos.investments.softDeleteLocal(local.localId).catch(() => {});
-      }
-    }
-    return data;
-  } catch (error) {
-    if (repos && isNetworkError(error)) {
-      return deleteOfflineRecord(repos.investments, investmentId);
-    }
-    throw error;
+  if (repos) {
+    return deleteOfflineRecord(repos.investments, investmentId);
   }
+  return requestJson(
+    `${API_ROUTES.INVESTMENTS}/${encodeURIComponent(investmentId)}`,
+    {
+      method: "DELETE",
+      headers: { [CSRF_HEADER_NAME]: csrfToken }
+    }
+  );
 }

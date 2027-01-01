@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ACCOUNT_TYPES,
   ACCOUNT_TYPE_LABELS,
@@ -28,9 +28,11 @@ function AccountFormFields({ account, onCancel, onSubmit }) {
   );
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submittingRef.current) return;
     setError("");
 
     const trimmedName = name.trim();
@@ -49,6 +51,7 @@ function AccountFormFields({ account, onCancel, onSubmit }) {
       return;
     }
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       await onSubmit({
@@ -64,6 +67,7 @@ function AccountFormFields({ account, onCancel, onSubmit }) {
           : "Unable to save account."
       );
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

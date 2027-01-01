@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   BUDGET_PERIODS,
   BUDGET_PERIOD_LABELS,
@@ -54,6 +54,7 @@ function BudgetFormFields({ budget, categories, onCancel, onSubmit }) {
   const [description, setDescription] = useState(budget?.description ?? "");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const expenseCategories = useMemo(
     () =>
@@ -77,6 +78,7 @@ function BudgetFormFields({ budget, categories, onCancel, onSubmit }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submittingRef.current) return;
     setError("");
 
     const trimmedName = name.trim();
@@ -130,6 +132,7 @@ function BudgetFormFields({ budget, categories, onCancel, onSubmit }) {
       description: description.trim() ? description.trim() : null
     };
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       await onSubmit(payload);
@@ -137,6 +140,7 @@ function BudgetFormFields({ budget, categories, onCancel, onSubmit }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save budget.");
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

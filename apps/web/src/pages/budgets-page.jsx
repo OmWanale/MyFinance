@@ -50,7 +50,7 @@ const EMPTY_SUMMARY = {
 };
 
 export function BudgetsPage() {
-  const { getCsrfToken } = useAuth();
+  const { csrfToken } = useAuth();
   const [budgets, setBudgets] = useState([]);
   const [summary, setSummary] = useState(EMPTY_SUMMARY);
   const [categories, setCategories] = useState([]);
@@ -131,11 +131,10 @@ export function BudgetsPage() {
   }, [selectedBudgetId]);
 
   const handleSaveBudget = async (payload) => {
-    const token = await getCsrfToken();
     if (editingBudget) {
-      await updateBudget(editingBudget.id, payload, token);
+      await updateBudget(editingBudget.id, payload, csrfToken);
     } else {
-      await createBudget(payload, token);
+      await createBudget(payload, csrfToken);
     }
     await refreshBudgets();
     if (selectedBudgetId && editingBudget?.id === selectedBudgetId) {
@@ -148,8 +147,7 @@ export function BudgetsPage() {
     if (!archivingBudget) return;
     setIsMutating(true);
     try {
-      const token = await getCsrfToken();
-      await archiveBudget(archivingBudget.id, token);
+      await archiveBudget(archivingBudget.id, csrfToken);
       setArchivingBudget(null);
       await refreshBudgets();
       if (selectedBudgetId === archivingBudget.id) {
@@ -168,8 +166,7 @@ export function BudgetsPage() {
   const handleRestore = async (budget) => {
     setError("");
     try {
-      const token = await getCsrfToken();
-      await updateBudget(budget.id, { isArchived: false }, token);
+      await updateBudget(budget.id, { isArchived: false }, csrfToken);
       await refreshBudgets();
     } catch (err) {
       setError(
@@ -182,8 +179,7 @@ export function BudgetsPage() {
     if (!deletingBudget) return;
     setIsMutating(true);
     try {
-      const token = await getCsrfToken();
-      await deleteArchivedBudget(deletingBudget.id, token);
+      await deleteArchivedBudget(deletingBudget.id, csrfToken);
       setDeletingBudget(null);
       if (selectedBudgetId === deletingBudget.id) {
         setSelectedBudgetId(null);

@@ -78,6 +78,59 @@ export async function cacheServerSnapshot(repo, metadataRepo, metadataKey, serve
   }
 }
 
+/**
+ * Merges unsynced local pending rows into an authoritative server list so
+ * newly created/edited/deleted records from instant local-first saves never
+ * flicker away while their background sync push is still in flight.
+ */
+export async function mergeLocalPendingIntoServerList(repo, serverItems = []) {
+  if (!repo || !Array.isArray(serverItems)) return serverItems;
+  const localRows = await repo.list({ includeDeleted: true });
+  const pendingRows = localRows.filter(
+    (r) => r.syncStatus && r.syncStatus !== SYNC_STATUSES.SYNCED
+  );
+  if (pendingRows.length === 0) return serverItems;
+
+  const pendingByServerId = new Map();
+  const pendingCreates = [];
+  for (const row of pendingRows) {
+    if (row.serverId) {
+      pendingByServerId.set(row.serverId, row);
+    } else if (row.syncStatus !== SYNC_STATUSES.PENDING_DELETE && !row.deletedAt) {
+      pendingCreates.push({ ...row, id: row.id ?? row.localId });
+    }
+  }
+
+  const merged = [];
+  for (const serverItem of serverItems) {
+    const serverId = serverItem?.id ?? serverItem?.serverId;
+    const pending = serverId ? pendingByServerId.get(serverId) : null;
+    if (pending) {
+      if (pending.syncStatus === SYNC_STATUSES.PENDING_DELETE || pending.deletedAt) {
+        continue;
+      }
+      merged.push({ ...serverItem, ...pending, id: serverId });
+    } else {
+      merged.push(serverItem);
+    }
+  }
+
+  return [...pendingCreates, ...merged];
+}
+
+/**
+ * Returns true if any queued pending operation targets the given entity type(s).
+ * Lets post-save refreshes read immediately from Dexie with exact BigInt totals
+ * instead of firing a slow redundant GET before background sync finishes.
+ */
+export async function hasPendingEntityOps(repos, entityTypes = []) {
+  if (!repos || !Array.isArray(entityTypes) || entityTypes.length === 0) return false;
+  const pending = await repos.pendingOperations.listByStatus("pending");
+  if (pending.length === 0) return false;
+  const set = new Set(entityTypes);
+  return pending.some((op) => set.has(op.entityType));
+}
+
 export async function readOfflineAccounts(repos) {
   const [accounts, transactions] = await Promise.all([
     repos.accounts.list(),

@@ -2,6 +2,7 @@ import { API_ROUTES } from "@my-finance/shared";
 import { requestJson } from "@/lib/api-client.js";
 import {
   getActiveLocalRepos,
+  hasPendingEntityOps,
   isBrowserOffline,
   isNetworkError,
   readOfflineAnalytics
@@ -15,7 +16,11 @@ export async function getAnalyticsReport(query = { preset: "this_year" }, signal
   }
   const repos = getActiveLocalRepos();
 
-  if (repos && isBrowserOffline()) {
+  if (
+    repos &&
+    (isBrowserOffline() ||
+      (await hasPendingEntityOps(repos, ["account", "transaction", "budget"])))
+  ) {
     return readOfflineAnalytics(repos, query);
   }
 
