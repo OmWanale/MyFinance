@@ -13,6 +13,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/use-auth.js";
 import { requestJson } from "@/lib/api-client.js";
+import { isBrowserOffline, isNetworkError } from "@/lib/local-db/index.js";
+
+const OFFLINE_AI_MESSAGE =
+  "The AI Assistant requires an internet connection to query verified server calculations. All your other financial pages continue working offline.";
 
 const SUGGESTED_QUESTIONS = [
   "How much did I spend this month?",
@@ -30,9 +34,14 @@ export function AssistantPage() {
   const [conversationId, setConversationId] = useState(null);
   const [question, setQuestion] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() =>
+    isBrowserOffline() ? OFFLINE_AI_MESSAGE : ""
+  );
 
   useEffect(() => {
+    if (isBrowserOffline()) {
+      return undefined;
+    }
     const c = new AbortController();
     Promise.all([
       requestJson(API_ROUTES.AI_STATUS, { method: "GET", signal: c.signal }),
@@ -47,13 +56,21 @@ export function AssistantPage() {
           setMessages(latest.messages ?? []);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!c.signal.aborted && isNetworkError(err)) {
+          setError(OFFLINE_AI_MESSAGE);
+        }
+      });
     return () => c.abort();
   }, []);
 
   const ask = async (text) => {
     const q = (text ?? question).trim();
     if (q.length < 2) return;
+    if (isBrowserOffline()) {
+      setError(OFFLINE_AI_MESSAGE);
+      return;
+    }
     setError("");
     setQuestion("");
     setIsSending(true);
@@ -72,7 +89,11 @@ export function AssistantPage() {
       }
       setMessages((prev) => [...prev, data.message]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Assistant request failed.");
+      if (isNetworkError(err)) {
+        setError(OFFLINE_AI_MESSAGE);
+      } else {
+        setError(err instanceof Error ? err.message : "Assistant request failed.");
+      }
     } finally {
       setIsSending(false);
     }

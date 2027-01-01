@@ -23,6 +23,7 @@ function formatSyncTime(iso) {
 
 export function PwaStatusBanner() {
   const {
+    isOfflineSession = false,
     pendingSyncCount = 0,
     failedSyncCount = 0,
     conflictCount = 0,
@@ -123,8 +124,9 @@ export function PwaStatusBanner() {
   const showSyncedToast = syncStatus === "synced" && !isOffline && !showPending && !showConflicts;
   const showError = (syncStatus === "error" && Boolean(syncError)) || failedSyncCount > 0;
   const showConflicts = conflictCount > 0;
+  const showRevalidating = isOfflineSession && !isOffline;
 
-  if (!isOffline && !showUpdate && !showPending && !showSyncing && !showError && !showConflicts && !showSyncedToast) {
+  if (!isOffline && !showRevalidating && !showUpdate && !showPending && !showSyncing && !showError && !showConflicts && !showSyncedToast) {
     return null;
   }
 
@@ -148,6 +150,16 @@ export function PwaStatusBanner() {
                   : "Changes are saved locally in IndexedDB and marked pending sync."}
               </p>
             </div>
+          </div>
+        )}
+
+        {showRevalidating && (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-950 shadow-lg dark:border-amber-700/70 dark:bg-amber-950/90 dark:text-amber-100"
+          >
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+            <span>Reconnecting to verify your server session&hellip;</span>
           </div>
         )}
 

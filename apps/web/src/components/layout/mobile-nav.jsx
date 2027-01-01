@@ -21,30 +21,33 @@ export function MobileNav() {
           type="button"
           variant="ghost"
           size="icon"
-          className="lg:hidden"
+          className={cn(
+            "relative lg:hidden transition-transform duration-150 ease-out active:scale-90 motion-reduce:transition-none",
+            open && "bg-accent/70 text-accent-foreground"
+          )}
           aria-label={open ? "Close navigation menu" : "Open navigation menu"}
           aria-expanded={open}
         >
           <span
             aria-hidden="true"
-            className="relative flex h-4 w-4 flex-col items-center justify-center"
+            className="relative flex h-5 w-5 flex-col items-center justify-center"
           >
             <span
               className={cn(
-                "absolute h-0.5 w-4 rounded-full bg-current transition-transform duration-200 ease-out motion-reduce:transition-none",
-                open ? "translate-y-0 rotate-45" : "-translate-y-1.5"
+                "absolute h-0.5 w-[18px] origin-center rounded-full bg-current transition-[transform,background-color] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none",
+                open ? "translate-y-0 rotate-45 scale-105" : "-translate-y-[6px] rotate-0 scale-100"
               )}
             />
             <span
               className={cn(
-                "absolute h-0.5 w-4 rounded-full bg-current transition-opacity duration-150 ease-out motion-reduce:transition-none",
-                open ? "opacity-0" : "opacity-100"
+                "absolute h-0.5 w-[14px] origin-center rounded-full bg-current transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none",
+                open ? "scale-x-0 opacity-0" : "scale-x-100 opacity-100"
               )}
             />
             <span
               className={cn(
-                "absolute h-0.5 w-4 rounded-full bg-current transition-transform duration-200 ease-out motion-reduce:transition-none",
-                open ? "translate-y-0 -rotate-45" : "translate-y-1.5"
+                "absolute h-0.5 w-[18px] origin-center rounded-full bg-current transition-[transform,background-color] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none",
+                open ? "translate-y-0 -rotate-45 scale-105" : "translate-y-[6px] rotate-0 scale-100"
               )}
             />
           </span>
@@ -55,7 +58,7 @@ export function MobileNav() {
         <SheetDescription>
           Navigate between sections of the My Finance application.
         </SheetDescription>
-        <SidebarNavContent onNavigate={() => setOpen(false)} />
+        <SidebarNavContent staggered onNavigate={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
   );

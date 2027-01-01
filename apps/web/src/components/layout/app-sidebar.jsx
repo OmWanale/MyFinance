@@ -24,13 +24,18 @@ export function BrandMark() {
   );
 }
 
-export function SidebarNavContent({ onNavigate }) {
+export function SidebarNavContent({ onNavigate, staggered = false }) {
   const { pathname } = useLocation();
   const { user } = useAuth();
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 shrink-0 items-center px-3">
+      <div
+        className={cn(
+          "flex h-14 shrink-0 items-center px-3",
+          staggered && "mf-nav-chrome"
+        )}
+      >
         <BrandMark />
       </div>
       <Separator />
@@ -39,7 +44,7 @@ export function SidebarNavContent({ onNavigate }) {
         className="flex-1 overflow-y-auto px-3 py-4"
       >
         <ul className="space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.map((item, idx) => {
             const isActive =
               item.href === "/"
                 ? pathname === "/"
@@ -47,19 +52,36 @@ export function SidebarNavContent({ onNavigate }) {
             const Icon = item.icon;
 
             return (
-              <li key={item.slug}>
+              <li
+                key={item.slug}
+                className={staggered ? "mf-nav-item" : undefined}
+                style={
+                  staggered
+                    ? {
+                        "--mf-item-index": idx,
+                        "--mf-item-rev-index": NAV_ITEMS.length - 1 - idx
+                      }
+                    : undefined
+                }
+              >
                 <Link
                   to={item.href}
                   onClick={onNavigate}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     isActive
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                      ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-xs"
                       : "text-sidebar-foreground/80 hover:bg-muted hover:text-foreground"
                   )}
                 >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <Icon
+                    className={cn(
+                      "h-4 w-4 shrink-0 transition-transform duration-200 ease-out group-hover:scale-110",
+                      staggered && "mf-nav-icon"
+                    )}
+                    aria-hidden="true"
+                  />
                   <span>{item.label}</span>
                 </Link>
               </li>
@@ -68,7 +90,12 @@ export function SidebarNavContent({ onNavigate }) {
         </ul>
       </nav>
       <Separator />
-      <div className="space-y-1 px-4 py-3">
+      <div
+        className={cn(
+          "space-y-1 px-4 py-3",
+          staggered && "mf-nav-chrome"
+        )}
+      >
         {user && (
           <div className="min-w-0">
             <p className="truncate text-xs font-medium text-foreground">

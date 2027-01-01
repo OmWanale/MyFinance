@@ -14,17 +14,25 @@ import {
   abortUserSync,
   closeActiveDatabase,
   createLocalRepositories,
+  isBrowserOffline,
+  isNetworkError,
   openUserDatabase,
   resolveSyncConflict,
   runBidirectionalSync,
   subscribeSyncStateChange,
   tryRegisterBackgroundSync
 } from "@/lib/local-db/index.js";
+import {
+  clearOfflineSessionProfile,
+  loadOfflineSessionProfile,
+  saveOfflineSessionProfile
+} from "@/lib/offline-session.js";
 import { saveAndApplyTheme } from "@/lib/theme.js";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [csrfToken, setCsrfToken] = useState(null);
+  const [isOfflineSession, setIsOfflineSession] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [failedSyncCount, setFailedSyncCount] = useState(0);
   const [conflicts, setConflicts] = useState([]);
@@ -155,6 +163,25 @@ export function AuthProvider({ children }) {
     const controller = new AbortController();
 
     async function hydrateSession() {
+      // Short-circuit offline startup: restore previously authenticated local
+      // profile and open their isolated Dexie DB without calling /auth/me.
+      if (isBrowserOffline()) {
+        const cachedUser = loadOfflineSessionProfile();
+        if (!controller.signal.aborted) {
+          if (cachedUser) {
+            setUser(cachedUser);
+            setIsOfflineSession(true);
+            void initLocalDbForUser(cachedUser.id);
+          } else {
+            setUser(null);
+            setIsOfflineSession(false);
+          }
+          setCsrfToken(null);
+          setIsLoading(false);
+        }
+        return;
+      }
+
       try {
         const currentUser = await fetchCurrentUser(controller.signal);
         if (controller.signal.aborted) return;
@@ -162,8 +189,10 @@ export function AuthProvider({ children }) {
         const token = await fetchCsrfToken(controller.signal);
         if (controller.signal.aborted) return;
 
+        saveOfflineSessionProfile(currentUser);
         setUser(currentUser);
         setCsrfToken(token);
+        setIsOfflineSession(false);
         void initLocalDbForUser(currentUser.id);
 
         requestJson(API_ROUTES.SETTINGS, {
@@ -178,11 +207,26 @@ export function AuthProvider({ children }) {
           .catch(() => {
             // Non-blocking theme hydration
           });
-      } catch {
-        if (!controller.signal.aborted) {
-          setUser(null);
-          setCsrfToken(null);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (isNetworkError(error)) {
+          // Network unreachable even though navigator.onLine reported true.
+          const cachedUser = loadOfflineSessionProfile();
+          if (cachedUser) {
+            setUser(cachedUser);
+            setCsrfToken(null);
+            setIsOfflineSession(true);
+            void initLocalDbForUser(cachedUser.id);
+            return;
+          }
         }
+        // Genuine 401/403 or no cached session: require online login.
+        if (error?.status === 401 || error?.status === 403) {
+          clearOfflineSessionProfile();
+        }
+        setUser(null);
+        setCsrfToken(null);
+        setIsOfflineSession(false);
       } finally {
         if (!controller.signal.aborted) {
           setIsLoading(false);
@@ -197,41 +241,47 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (credentials) => {
     const data = await loginUser(credentials);
+    saveOfflineSessionProfile(data.user);
     await initLocalDbForUser(data.user.id);
     setUser(data.user);
     setCsrfToken(data.csrfToken);
+    setIsOfflineSession(false);
     return data.user;
   }, [initLocalDbForUser]);
 
   const register = useCallback(async (payload) => {
     const data = await registerUser(payload);
+    saveOfflineSessionProfile(data.user);
     await initLocalDbForUser(data.user.id);
     setUser(data.user);
     setCsrfToken(data.csrfToken);
+    setIsOfflineSession(false);
     return data.user;
   }, [initLocalDbForUser]);
 
   const logout = useCallback(async () => {
-    let activeToken = csrfToken;
-
-    if (!activeToken) {
-      activeToken = await fetchCsrfToken();
-    }
-
     try {
-      await logoutUser(activeToken);
+      if (!isBrowserOffline()) {
+        let activeToken = csrfToken;
+        if (!activeToken) {
+          activeToken = await fetchCsrfToken();
+        }
+        await logoutUser(activeToken);
+      }
     } catch (error) {
-      // If the session is already gone/expired, still clear local auth state.
-      if (error?.status !== 401) {
+      // Allow explicit logout cleanly when offline, unreachable, or already 401.
+      if (error?.status !== 401 && !isNetworkError(error)) {
         throw error;
       }
     } finally {
-      // Cancel any in-flight sync for this user and close DB handle without
-      // deleting unsynced pending offline operations.
+      // Cancel any in-flight sync for this user, clear offline profile metadata,
+      // and close DB handle WITHOUT deleting unsynced pending offline operations.
       if (user?.id) abortUserSync(user.id);
+      clearOfflineSessionProfile();
       await closeActiveDatabase().catch(() => {});
       setUser(null);
       setCsrfToken(null);
+      setIsOfflineSession(false);
       setPendingSyncCount(0);
       setFailedSyncCount(0);
       setConflicts([]);
@@ -258,7 +308,28 @@ export function AuthProvider({ children }) {
   // Automatic foreground sync on launch, reconnect, tab visibility, and interval.
   useEffect(() => {
     if (!user?.id) return undefined;
-    const onOnline = () => {
+    const onOnline = async () => {
+      if (isOfflineSession) {
+        try {
+          const verifiedUser = await fetchCurrentUser();
+          const token = await fetchCsrfToken();
+          saveOfflineSessionProfile(verifiedUser);
+          setUser(verifiedUser);
+          setCsrfToken(token);
+          setIsOfflineSession(false);
+        } catch (err) {
+          if (err?.status === 401) {
+            abortUserSync(user.id);
+            clearOfflineSessionProfile();
+            await closeActiveDatabase().catch(() => {});
+            setUser(null);
+            setCsrfToken(null);
+            setIsOfflineSession(false);
+            return;
+          }
+          return;
+        }
+      }
       void syncNow(user.id);
     };
     const onVisibility = () => {
@@ -278,11 +349,13 @@ export function AuthProvider({ children }) {
       document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(interval);
     };
-  }, [user, syncNow]);
+  }, [user, isOfflineSession, syncNow]);
 
   const refreshUser = useCallback(async () => {
     const currentUser = await fetchCurrentUser();
+    saveOfflineSessionProfile(currentUser);
     setUser(currentUser);
+    setIsOfflineSession(false);
     return currentUser;
   }, []);
 
@@ -291,6 +364,7 @@ export function AuthProvider({ children }) {
       user,
       csrfToken,
       isAuthenticated: Boolean(user),
+      isOfflineSession,
       isLoading,
       pendingSyncCount,
       failedSyncCount,
@@ -311,6 +385,7 @@ export function AuthProvider({ children }) {
     [
       user,
       csrfToken,
+      isOfflineSession,
       isLoading,
       pendingSyncCount,
       failedSyncCount,
