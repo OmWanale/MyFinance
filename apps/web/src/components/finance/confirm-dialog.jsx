@@ -30,6 +30,7 @@ export function ConfirmDialog({
           <Button
             type="button"
             variant="outline"
+            className="w-full sm:w-auto"
             onClick={() => onOpenChange(false)}
             disabled={isLoading}
           >
@@ -38,6 +39,7 @@ export function ConfirmDialog({
           <Button
             type="button"
             variant={confirmVariant}
+            className="w-full sm:w-auto"
             onClick={onConfirm}
             disabled={isLoading}
           >
