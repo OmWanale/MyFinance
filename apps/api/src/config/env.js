@@ -20,6 +20,15 @@ const envSchema = z.object({
       { message: "DATABASE_URL must be a valid PostgreSQL connection URL" }
     )
     .optional(),
+  DIRECT_URL: z
+    .string()
+    .min(1)
+    .refine(
+      (value) =>
+        value.startsWith("postgresql://") || value.startsWith("postgres://"),
+      { message: "DIRECT_URL must be a valid PostgreSQL connection URL" }
+    )
+    .optional(),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(168),
   COOKIE_SECURE: optionalBooleanString,
   AUTH_RATE_LIMIT_WINDOW_MS: z.coerce
