@@ -11,7 +11,7 @@ const SheetPortal = DialogPrimitive.Portal;
 const SheetOverlay = React.forwardRef(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     className={cn(
-      "mf-overlay fixed inset-0 z-50 bg-black/50 backdrop-blur-[4px]",
+      "mf-overlay fixed inset-0 z-50 bg-black/45",
       className
     )}
     {...props}
@@ -27,7 +27,7 @@ const SheetContent = React.forwardRef(
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          "mf-drawer fixed inset-y-0 left-0 z-50 flex h-full w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar shadow-2xl will-change-transform focus:outline-none",
+          "mf-drawer fixed inset-y-0 left-0 z-50 flex h-full w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar shadow-lg focus:outline-none",
           className
         )}
         {...props}
@@ -35,7 +35,7 @@ const SheetContent = React.forwardRef(
         {children}
         <DialogPrimitive.Close
           aria-label="Close navigation menu"
-          className="absolute right-3 top-3.5 rounded-md p-1.5 text-muted-foreground transition-[transform,colors] duration-150 hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute right-3 top-3.5 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <X className="h-4 w-4" />
         </DialogPrimitive.Close>

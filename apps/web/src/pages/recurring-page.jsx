@@ -254,7 +254,7 @@ export function RecurringPage() {
   const handleSave = async (payload) => {
     if (editing) await updateRecurringSchedule(editing.id, payload, null);
     else await createRecurringSchedule(payload, null);
-    await refresh();
+    void refresh();
   };
 
   const handleProcessDue = async () => {

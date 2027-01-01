@@ -141,10 +141,9 @@ export function AccountsPage() {
     } else {
       await createAccount(payload, csrfToken);
     }
-    await refreshAccounts();
+    void refreshAccounts();
     if (selectedAccountId && editingAccount?.id === selectedAccountId) {
-      const updated = await getAccountDetails(selectedAccountId);
-      setAccountDetail(updated);
+      void getAccountDetails(selectedAccountId).then(setAccountDetail).catch(() => {});
     }
   };
 

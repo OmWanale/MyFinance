@@ -136,10 +136,9 @@ export function BudgetsPage() {
     } else {
       await createBudget(payload, csrfToken);
     }
-    await refreshBudgets();
+    void refreshBudgets();
     if (selectedBudgetId && editingBudget?.id === selectedBudgetId) {
-      const updated = await getBudgetDetails(selectedBudgetId);
-      setBudgetDetail(updated);
+      void getBudgetDetails(selectedBudgetId).then(setBudgetDetail).catch(() => {});
     }
   };
 

@@ -323,9 +323,9 @@ export function SavingsPage() {
     } else {
       await createSavingsGoal(payload, null);
     }
-    await refresh();
+    void refresh();
     if (selectedGoal && editingGoal?.id === selectedGoal.id) {
-      setSelectedGoal(await getSavingsGoal(selectedGoal.id));
+      void getSavingsGoal(selectedGoal.id).then(setSelectedGoal).catch(() => {});
     }
   };
 

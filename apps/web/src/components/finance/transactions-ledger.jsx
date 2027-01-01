@@ -29,6 +29,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth.js";
+import { getActiveLocalRepos, readOfflineAccounts } from "@/lib/local-db/index.js";
 import { listAccounts } from "@/services/accounts-api.js";
 import { listCategories } from "@/services/categories-api.js";
 import {
@@ -68,6 +69,7 @@ export function TransactionsLedger({
   const [page, setPage] = useState(1);
 
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
   const [error, setError] = useState("");
 
   const [txDialogOpen, setTxDialogOpen] = useState(false);
@@ -137,6 +139,21 @@ export function TransactionsLedger({
 
   useEffect(() => {
     const controller = new AbortController();
+
+    // Hydrate accounts from local Dexie immediately so Add Expense/Income/Transfer
+    // buttons unlock in milliseconds instead of waiting for a slow server round trip.
+    const repos = getActiveLocalRepos();
+    if (repos) {
+      readOfflineAccounts(repos)
+        .then((localAcc) => {
+          if (!controller.signal.aborted && Array.isArray(localAcc?.items) && localAcc.items.length > 0) {
+            setAccounts((prev) => (prev.length > 0 ? prev : localAcc.items));
+            setIsLoadingAccounts(false);
+          }
+        })
+        .catch(() => {});
+    }
+
     Promise.all([
       listAccounts({ includeArchived: true, signal: controller.signal }),
       listCategories({ includeArchived: true, signal: controller.signal })
@@ -153,6 +170,11 @@ export function TransactionsLedger({
               ? err.message
               : "Failed to load accounts or categories."
           );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoadingAccounts(false);
         }
       });
     return () => controller.abort();
@@ -213,7 +235,8 @@ export function TransactionsLedger({
     } else {
       await createTransaction(payload, csrfToken);
     }
-    await Promise.all([refreshTransactions(), refreshMetadata()]);
+    // Refresh asynchronously from local-first layer without locking the form dialog.
+    void Promise.all([refreshTransactions(), refreshMetadata()]);
   };
 
   const handleConfirmDelete = async () => {
@@ -242,7 +265,11 @@ export function TransactionsLedger({
     ? categories.filter((c) => c.type === fixedType)
     : categories;
 
-  const hasActiveAccounts = accounts.some((a) => !a.isArchived);
+  const activeAccountCount = accounts.filter((a) => !a.isArchived).length;
+  const hasActiveAccounts = activeAccountCount > 0;
+  // Never keep action buttons stuck disabled while initial metadata is still loading.
+  const disableSingleAccountAction = !isLoadingAccounts && !hasActiveAccounts;
+  const disableTransferAction = !isLoadingAccounts && activeAccountCount < 2;
 
   return (
     <div className="space-y-6">
@@ -267,7 +294,7 @@ export function TransactionsLedger({
             <Button
               type="button"
               onClick={() => openCreateDialog(fixedType)}
-              disabled={!hasActiveAccounts}
+              disabled={disableSingleAccountAction}
             >
               <Plus aria-hidden="true" />
               Add {TRANSACTION_TYPE_LABELS[fixedType]}
@@ -278,7 +305,7 @@ export function TransactionsLedger({
                 type="button"
                 variant="outline"
                 onClick={() => openCreateDialog("TRANSFER")}
-                disabled={accounts.filter((a) => !a.isArchived).length < 2}
+                disabled={disableTransferAction}
               >
                 <ArrowLeftRight aria-hidden="true" />
                 Transfer
@@ -286,7 +313,7 @@ export function TransactionsLedger({
               <Button
                 type="button"
                 onClick={() => openCreateDialog("EXPENSE")}
-                disabled={!hasActiveAccounts}
+                disabled={disableSingleAccountAction}
               >
                 <Plus aria-hidden="true" />
                 Add Transaction
@@ -296,7 +323,7 @@ export function TransactionsLedger({
         </div>
       </div>
 
-      {!isLoading && !hasActiveAccounts && (
+      {!isLoading && !isLoadingAccounts && !hasActiveAccounts && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
           Create an active account on the <strong>Accounts</strong> page before
           recording transactions.

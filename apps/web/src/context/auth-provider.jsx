@@ -271,9 +271,12 @@ export function AuthProvider({ children }) {
         if (!controller.signal.aborted) {
           if (cachedUser) {
             recordDiagnosticEvent("auth_offline_restore", "cached_profile");
+            // Open per-user Dexie BEFORE clearing isLoading so mounted pages
+            // never see getActiveLocalRepos() === null and fall back to slow network calls.
+            await initLocalDbForUser(cachedUser.id);
+            if (controller.signal.aborted) return;
             setUser(cachedUser);
             setIsOfflineSession(true);
-            void initLocalDbForUser(cachedUser.id);
           } else {
             setUser(null);
             setIsOfflineSession(false);
@@ -292,10 +295,11 @@ export function AuthProvider({ children }) {
         if (controller.signal.aborted) return;
 
         saveOfflineSessionProfile(currentUser);
+        await initLocalDbForUser(currentUser.id);
+        if (controller.signal.aborted) return;
         setUser(currentUser);
         setCsrfToken(token);
         setIsOfflineSession(false);
-        void initLocalDbForUser(currentUser.id);
 
         requestJson(API_ROUTES.SETTINGS, {
           method: "GET",
@@ -315,10 +319,11 @@ export function AuthProvider({ children }) {
           const cachedUser = loadOfflineSessionProfile();
           if (cachedUser) {
             recordDiagnosticEvent("auth_network_error_fallback", "cached_profile");
+            await initLocalDbForUser(cachedUser.id);
+            if (controller.signal.aborted) return;
             setUser(cachedUser);
             setCsrfToken(null);
             setIsOfflineSession(true);
-            void initLocalDbForUser(cachedUser.id);
             return;
           }
         }

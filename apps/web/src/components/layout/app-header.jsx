@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { LogOut, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { LogOut, Loader2, WifiOff } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { APP_NAME } from "@my-finance/shared";
 import { ConfirmDialog } from "@/components/finance/confirm-dialog.jsx";
@@ -16,6 +16,20 @@ export function AppHeader() {
   const { user, logout } = useAuth();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== "undefined" ? !navigator.onLine : false
+  );
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
 
   const activeItem = getNavItemByPathname(pathname);
   const title = activeItem?.label ?? APP_NAME;
@@ -40,6 +54,17 @@ export function AppHeader() {
           <h1 className="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
             {title}
           </h1>
+          {isOffline && (
+            <Badge
+              variant="outline"
+              role="status"
+              aria-live="polite"
+              className="shrink-0 gap-1 border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-200"
+            >
+              <WifiOff className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>Offline</span>
+            </Badge>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           <Badge

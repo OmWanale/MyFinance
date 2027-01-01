@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { formatPaiseToInr } from "@my-finance/shared";
-import { AlertTriangle, CheckCircle2, CloudOff, Loader2, RefreshCw, WifiOff, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CloudOff, Loader2, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -143,7 +143,7 @@ export function PwaStatusBanner() {
   const showConflicts = conflictCount > 0;
   const showRevalidating = isOfflineSession && !isOffline;
 
-  if (!isOffline && !showRevalidating && !showUpdate && !showPending && !showSyncing && !showError && !showConflicts && !showSyncedToast) {
+  if (!showRevalidating && !showUpdate && !showPending && !showSyncing && !showError && !showConflicts && !showSyncedToast) {
     return null;
   }
 
@@ -153,23 +153,6 @@ export function PwaStatusBanner() {
         aria-live="polite"
         className="no-print fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex flex-col gap-2 sm:inset-x-auto sm:right-4 sm:w-full sm:max-w-sm"
       >
-        {isOffline && (
-          <div
-            role="status"
-            className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 shadow-lg dark:border-amber-700/70 dark:bg-amber-950/90 dark:text-amber-100"
-          >
-            <WifiOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div className="min-w-0 leading-snug">
-              <p className="font-medium">You&rsquo;re offline</p>
-              <p>
-                {pendingSyncCount > 0
-                  ? `${pendingSyncCount} local change${pendingSyncCount === 1 ? "" : "s"} saved locally and waiting to sync.`
-                  : "Changes are saved locally in IndexedDB and marked pending sync."}
-              </p>
-            </div>
-          </div>
-        )}
-
         {showRevalidating && (
           <div
             role="status"
