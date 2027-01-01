@@ -16,6 +16,7 @@ import {
 import { DateRangeFilter } from "@/components/dashboard/date-range-filter.jsx";
 import { BudgetProgressBar } from "@/components/budgets/budget-progress-bar.jsx";
 import { BudgetStatusBadge } from "@/components/budgets/budget-status-badge.jsx";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -24,9 +25,9 @@ import {
   CardHeader,
   CardTitle
 } from "@/components/ui/card";
-import { requestJson } from "@/lib/api-client.js";
 import { formatCompactInrTick, paiseToChartNumber } from "@/lib/dashboard-helpers.js";
 import { webEnv } from "@/lib/env.js";
+import { getAnalyticsReport } from "@/services/analytics-api.js";
 
 function defaultRange() {
   const today = getTodayInIst();
@@ -81,16 +82,15 @@ export function AnalyticsPage() {
 
   useEffect(() => {
     if (isInvalid) return undefined;
-    const params = new URLSearchParams({ preset });
-    if (preset === "custom") {
-      params.set("startDate", customRange.startDate);
-      params.set("endDate", customRange.endDate);
-    }
     const controller = new AbortController();
-    requestJson(`${API_ROUTES.ANALYTICS_REPORT}?${params.toString()}`, {
-      method: "GET",
-      signal: controller.signal
-    })
+    getAnalyticsReport(
+      {
+        preset,
+        startDate: preset === "custom" ? customRange.startDate : undefined,
+        endDate: preset === "custom" ? customRange.endDate : undefined
+      },
+      controller.signal
+    )
       .then((data) => {
         if (!controller.signal.aborted) {
           setError("");
@@ -107,6 +107,8 @@ export function AnalyticsPage() {
       });
     return () => controller.abort();
   }, [preset, customRange, isInvalid]);
+
+  const isOfflineSource = report?.source === "local-indexeddb";
 
   const exportCsvUrl = (() => {
     const params = new URLSearchParams({ preset });
@@ -134,18 +136,25 @@ export function AnalyticsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-            Analytics &amp; Reports
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+              Analytics &amp; Reports
+            </h2>
+            {isOfflineSource && <Badge variant="outline">Offline local calculation</Badge>}
+          </div>
           <p className="mt-1 text-sm text-muted-foreground">
             Cash-flow trends, category breakdowns, month-over-month comparisons, and CSV/print exports.
           </p>
         </div>
         <div className="no-print flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <a href={exportCsvUrl} target="_blank" rel="noreferrer">
-              <Download aria-hidden="true" /> Export CSV
-            </a>
+          <Button asChild={!isOfflineSource} disabled={isOfflineSource} variant="outline" size="sm">
+            {isOfflineSource ? (
+              <span><Download aria-hidden="true" className="mr-1.5 inline h-4 w-4" /> Export CSV</span>
+            ) : (
+              <a href={exportCsvUrl} target="_blank" rel="noreferrer">
+                <Download aria-hidden="true" /> Export CSV
+              </a>
+            )}
           </Button>
           <Button variant="outline" size="sm" onClick={() => window.print()}>
             <Printer aria-hidden="true" /> Print Report

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { API_ROUTES, formatPaiseToInr } from "@my-finance/shared";
+import { formatPaiseToInr } from "@my-finance/shared";
 import { ArrowRight, PiggyBank, Repeat, Scale } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
@@ -9,7 +9,7 @@ import {
   CardHeader,
   CardTitle
 } from "@/components/ui/card";
-import { requestJson } from "@/lib/api-client.js";
+import { getNetWorth } from "@/services/investments-api.js";
 import {
   listRecurringSchedules,
   listSavingsGoals
@@ -23,10 +23,7 @@ export function WealthPlanningStrip({ refreshKey = 0 }) {
   useEffect(() => {
     const controller = new AbortController();
     Promise.allSettled([
-      requestJson(API_ROUTES.NET_WORTH, {
-        method: "GET",
-        signal: controller.signal
-      }),
+      getNetWorth(controller.signal),
       listSavingsGoals({ includeArchived: false, signal: controller.signal }),
       listRecurringSchedules(controller.signal)
     ]).then(([nwRes, goalsRes, recRes]) => {

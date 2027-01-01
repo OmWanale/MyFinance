@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  API_ROUTES,
-  CSRF_HEADER_NAME,
   formatPaiseToInr,
   getTodayInIst,
   rupeesToPaiseString
 } from "@my-finance/shared";
-import { AlertCircle, Loader2, Pencil, Plus, TrendingUp } from "lucide-react";
+import { AlertCircle, Loader2, Pencil, Plus, Trash2, TrendingUp } from "lucide-react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,8 +27,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth.js";
-import { requestJson } from "@/lib/api-client.js";
 import { EXPENSE_CHART_COLORS, paiseToChartNumber } from "@/lib/dashboard-helpers.js";
+import {
+  createInvestment,
+  deleteInvestment,
+  getNetWorth,
+  listInvestments,
+  updateInvestment
+} from "@/services/investments-api.js";
 
 const INV_TYPES = [
   ["STOCK", "Stocks"],
@@ -44,7 +48,7 @@ const INV_TYPES = [
 const INV_LABELS = Object.fromEntries(INV_TYPES);
 
 export function InvestmentsPage() {
-  const { getCsrfToken } = useAuth();
+  const { getCsrfToken, refreshPendingSyncCount } = useAuth();
   const [data, setData] = useState({ items: [], allocation: [], summary: { activeCount: 0, totalInvestedPaise: "0", totalValuePaise: "0", gainLossPaise: "0", gainLossDisplay: "—" } });
   const [netWorth, setNetWorth] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -61,19 +65,20 @@ export function InvestmentsPage() {
 
   const refresh = useCallback(async (signal) => {
     const [inv, nw] = await Promise.all([
-      requestJson(API_ROUTES.INVESTMENTS, { method: "GET", signal }),
-      requestJson(API_ROUTES.NET_WORTH, { method: "GET", signal })
+      listInvestments(signal),
+      getNetWorth(signal)
     ]);
     if (signal?.aborted) return;
     setData(inv);
     setNetWorth(nw);
-  }, []);
+    void refreshPendingSyncCount?.();
+  }, [refreshPendingSyncCount]);
 
   useEffect(() => {
     const c = new AbortController();
     Promise.all([
-      requestJson(API_ROUTES.INVESTMENTS, { method: "GET", signal: c.signal }),
-      requestJson(API_ROUTES.NET_WORTH, { method: "GET", signal: c.signal })
+      listInvestments(c.signal),
+      getNetWorth(c.signal)
     ])
       .then(([inv, nw]) => { if (!c.signal.aborted) { setData(inv); setNetWorth(nw); } })
       .catch((err) => { if (!c.signal.aborted) setError(err instanceof Error ? err.message : "Failed to load investments."); })
@@ -87,12 +92,11 @@ export function InvestmentsPage() {
     try {
       const investedAmountPaise = rupeesToPaiseString(invested || "0", { allowZero: true });
       const currentValuePaise = rupeesToPaiseString(currentVal || "0", { allowZero: true });
-      const token = await getCsrfToken();
-      await requestJson(API_ROUTES.INVESTMENTS, {
-        method: "POST",
-        headers: { [CSRF_HEADER_NAME]: token },
-        body: JSON.stringify({ name: name.trim(), type, investedAmountPaise, currentValuePaise, purchaseDate })
-      });
+      const token = await getCsrfToken().catch(() => null);
+      await createInvestment(
+        { name: name.trim(), type, investedAmountPaise, currentValuePaise, purchaseDate },
+        token
+      );
       setName("");
       setInvested("");
       setCurrentVal("");
@@ -109,17 +113,28 @@ export function InvestmentsPage() {
     setError("");
     try {
       const currentValuePaise = rupeesToPaiseString(newValuation, { allowZero: true });
-      const token = await getCsrfToken();
-      await requestJson(`${API_ROUTES.INVESTMENTS}/${encodeURIComponent(valTarget.id)}`, {
-        method: "PATCH",
-        headers: { [CSRF_HEADER_NAME]: token },
-        body: JSON.stringify({ currentValuePaise, valuationDate: getTodayInIst() })
-      });
+      const token = await getCsrfToken().catch(() => null);
+      await updateInvestment(
+        valTarget.id,
+        { currentValuePaise, valuationDate: getTodayInIst() },
+        token
+      );
       setValTarget(null);
       setNewValuation("");
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update valuation.");
+    }
+  };
+
+  const handleDelete = async (inv) => {
+    setError("");
+    try {
+      const token = await getCsrfToken().catch(() => null);
+      await deleteInvestment(inv.id, token);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to archive holding.");
     }
   };
 
@@ -131,12 +146,16 @@ export function InvestmentsPage() {
   }));
 
   const gainNegative = BigInt(data.summary.gainLossPaise) < 0n;
+  const isOfflineSource = data?.source === "local-indexeddb";
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Investments</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground">Investments</h2>
+            {isOfflineSource && <Badge variant="outline">Offline cache</Badge>}
+          </div>
           <p className="mt-1 text-sm text-muted-foreground">
             Track manual valuations across stocks, mutual funds, FDs, gold, and bonds in integer paise. No live market prices invented.
           </p>
@@ -193,6 +212,15 @@ export function InvestmentsPage() {
                         </div>
                         <Button variant="outline" size="sm" onClick={() => { setValTarget(inv); setNewValuation(""); }}>
                           <Pencil className="h-3.5 w-3.5" /> Value
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-muted-foreground hover:text-red-700 dark:hover:text-red-400"
+                          aria-label={`Archive ${inv.name}`}
+                          onClick={() => void handleDelete(inv)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     </li>

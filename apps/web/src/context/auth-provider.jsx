@@ -9,12 +9,147 @@ import {
   registerUser,
   requestJson
 } from "@/lib/api-client.js";
+import {
+  OPERATION_STATUSES,
+  abortUserSync,
+  closeActiveDatabase,
+  createLocalRepositories,
+  openUserDatabase,
+  resolveSyncConflict,
+  runBidirectionalSync,
+  subscribeSyncStateChange,
+  tryRegisterBackgroundSync
+} from "@/lib/local-db/index.js";
 import { saveAndApplyTheme } from "@/lib/theme.js";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [csrfToken, setCsrfToken] = useState(null);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [failedSyncCount, setFailedSyncCount] = useState(0);
+  const [conflicts, setConflicts] = useState([]);
+  const [syncStatus, setSyncStatus] = useState("idle");
+  const [syncError, setSyncError] = useState("");
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  const loadLocalSyncState = useCallback(async (userId) => {
+    const db = await openUserDatabase(userId);
+    const repos = createLocalRepositories(db, userId);
+    const [pendingCount, failedOps, unresolvedConflicts, cursorMeta] = await Promise.all([
+      repos.pendingOperations.countPending(),
+      repos.pendingOperations.listByStatus(OPERATION_STATUSES.FAILED),
+      repos.syncConflicts.listUnresolved(),
+      repos.syncMetadata.get("global_pull_cursor")
+    ]);
+    setPendingSyncCount(pendingCount);
+    setFailedSyncCount(failedOps.length);
+    setConflicts(unresolvedConflicts);
+    if (cursorMeta?.lastSyncedAt) {
+      setLastSyncedAt(cursorMeta.lastSyncedAt);
+    }
+    return { db, repos, pendingCount, failedCount: failedOps.length, unresolvedConflicts };
+  }, []);
+
+  const initLocalDbForUser = useCallback(async (userId) => {
+    try {
+      await loadLocalSyncState(userId);
+      tryRegisterBackgroundSync();
+    } catch {
+      // Never block authentication if IndexedDB is restricted in a browsing context.
+    }
+  }, [loadLocalSyncState]);
+
+  const refreshPendingSyncCount = useCallback(async () => {
+    try {
+      if (!user?.id) {
+        setPendingSyncCount(0);
+        setConflicts([]);
+        return 0;
+      }
+      const { pendingCount } = await loadLocalSyncState(user.id);
+      return pendingCount;
+    } catch {
+      return 0;
+    }
+  }, [user, loadLocalSyncState]);
+
+  const getCsrfToken = useCallback(async () => {
+    if (csrfToken) return csrfToken;
+    const token = await fetchCsrfToken();
+    setCsrfToken(token);
+    return token;
+  }, [csrfToken]);
+
+  const syncNow = useCallback(async (overrideUserId = null) => {
+    const targetUserId = overrideUserId ?? user?.id;
+    if (!targetUserId) return { skipped: true };
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setSyncStatus("idle");
+      return { skipped: true, offline: true };
+    }
+
+    setSyncStatus("syncing");
+    setSyncError("");
+    try {
+      const db = await openUserDatabase(targetUserId);
+      const repos = createLocalRepositories(db, targetUserId);
+      const result = await runBidirectionalSync(targetUserId, {
+        repos,
+        fetchJson: requestJson,
+        getCsrfToken
+      });
+      await loadLocalSyncState(targetUserId);
+      if (result.aborted) {
+        return result;
+      }
+      if (result.syncedAt) {
+        setLastSyncedAt(result.syncedAt);
+      }
+      if (result.conflictCount > 0) {
+        setSyncStatus("conflict");
+      } else if (result.push?.failed > 0) {
+        setSyncStatus("error");
+        setSyncError(`${result.push.failed} operation(s) failed validation and were preserved locally.`);
+      } else {
+        setSyncStatus("synced");
+        window.setTimeout(() => {
+          setSyncStatus((prev) => (prev === "synced" ? "idle" : prev));
+        }, 4000);
+      }
+      return result;
+    } catch (error) {
+      if (error?.status === 401) {
+        // Session expired/revoked: stop syncing, close DB handle without deleting
+        // unsynced local operations, and clear private in-memory auth state.
+        abortUserSync(targetUserId);
+        await closeActiveDatabase().catch(() => {});
+        setUser(null);
+        setCsrfToken(null);
+        setPendingSyncCount(0);
+        setFailedSyncCount(0);
+        setConflicts([]);
+        setSyncStatus("idle");
+        setSyncError("");
+        return { skipped: true, reason: "Session expired." };
+      }
+      setSyncStatus("error");
+      setSyncError(error instanceof Error ? error.message : "Synchronization failed.");
+      await loadLocalSyncState(targetUserId).catch(() => {});
+      return { skipped: false, error };
+    }
+  }, [user, getCsrfToken, loadLocalSyncState]);
+
+  const resolveConflict = useCallback(async (conflictId, choice) => {
+    if (!user?.id) return;
+    const db = await openUserDatabase(user.id);
+    const repos = createLocalRepositories(db, user.id);
+    await resolveSyncConflict(repos, conflictId, choice);
+    await loadLocalSyncState(user.id);
+    if (choice === "keep_local") {
+      void syncNow(user.id);
+    }
+  }, [user, loadLocalSyncState, syncNow]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -29,6 +164,7 @@ export function AuthProvider({ children }) {
 
         setUser(currentUser);
         setCsrfToken(token);
+        void initLocalDbForUser(currentUser.id);
 
         requestJson(API_ROUTES.SETTINGS, {
           method: "GET",
@@ -57,21 +193,23 @@ export function AuthProvider({ children }) {
     void hydrateSession();
 
     return () => controller.abort();
-  }, []);
+  }, [initLocalDbForUser]);
 
   const login = useCallback(async (credentials) => {
     const data = await loginUser(credentials);
+    await initLocalDbForUser(data.user.id);
     setUser(data.user);
     setCsrfToken(data.csrfToken);
     return data.user;
-  }, []);
+  }, [initLocalDbForUser]);
 
   const register = useCallback(async (payload) => {
     const data = await registerUser(payload);
+    await initLocalDbForUser(data.user.id);
     setUser(data.user);
     setCsrfToken(data.csrfToken);
     return data.user;
-  }, []);
+  }, [initLocalDbForUser]);
 
   const logout = useCallback(async () => {
     let activeToken = csrfToken;
@@ -88,17 +226,59 @@ export function AuthProvider({ children }) {
         throw error;
       }
     } finally {
+      // Cancel any in-flight sync for this user and close DB handle without
+      // deleting unsynced pending offline operations.
+      if (user?.id) abortUserSync(user.id);
+      await closeActiveDatabase().catch(() => {});
       setUser(null);
       setCsrfToken(null);
+      setPendingSyncCount(0);
+      setFailedSyncCount(0);
+      setConflicts([]);
+      setSyncStatus("idle");
+      setSyncError("");
+      setLastSyncedAt(null);
     }
-  }, [csrfToken]);
+  }, [csrfToken, user]);
 
-  const getCsrfToken = useCallback(async () => {
-    if (csrfToken) return csrfToken;
-    const token = await fetchCsrfToken();
-    setCsrfToken(token);
-    return token;
-  }, [csrfToken]);
+  // Subscribe to reactive Dexie sync queue / conflict events so counters update
+  // immediately after every local mutation across all financial modules.
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    return subscribeSyncStateChange((detail) => {
+      if (!detail?.userId || detail.userId === user.id) {
+        if (detail?.kind === "op_enqueued") {
+          tryRegisterBackgroundSync();
+        }
+        void loadLocalSyncState(user.id).catch(() => {});
+      }
+    });
+  }, [user, loadLocalSyncState]);
+
+  // Automatic foreground sync on launch, reconnect, tab visibility, and interval.
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    const onOnline = () => {
+      void syncNow(user.id);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && navigator.onLine !== false) {
+        void syncNow(user.id);
+      }
+    };
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisibility);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible" && navigator.onLine !== false) {
+        void syncNow(user.id);
+      }
+    }, 60_000);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(interval);
+    };
+  }, [user, syncNow]);
 
   const refreshUser = useCallback(async () => {
     const currentUser = await fetchCurrentUser();
@@ -112,13 +292,41 @@ export function AuthProvider({ children }) {
       csrfToken,
       isAuthenticated: Boolean(user),
       isLoading,
+      pendingSyncCount,
+      failedSyncCount,
+      conflictCount: conflicts.length,
+      conflicts,
+      syncStatus,
+      syncError,
+      lastSyncedAt,
+      syncNow,
+      resolveConflict,
+      refreshPendingSyncCount,
       login,
       register,
       logout,
       getCsrfToken,
       refreshUser
     }),
-    [user, csrfToken, isLoading, login, register, logout, getCsrfToken, refreshUser]
+    [
+      user,
+      csrfToken,
+      isLoading,
+      pendingSyncCount,
+      failedSyncCount,
+      conflicts,
+      syncStatus,
+      syncError,
+      lastSyncedAt,
+      syncNow,
+      resolveConflict,
+      refreshPendingSyncCount,
+      login,
+      register,
+      logout,
+      getCsrfToken,
+      refreshUser
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

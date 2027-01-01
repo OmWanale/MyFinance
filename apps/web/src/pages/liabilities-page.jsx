@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  API_ROUTES,
-  CSRF_HEADER_NAME,
   formatPaiseToInr,
   getTodayInIst,
   rupeesToPaiseString
@@ -28,8 +26,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth.js";
-import { requestJson } from "@/lib/api-client.js";
 import { listAccounts } from "@/services/accounts-api.js";
+import {
+  createLiability,
+  listLiabilities,
+  recordLiabilityPayment
+} from "@/services/liabilities-api.js";
 
 const LIB_TYPES = [
   ["LOAN", "Loan"],
@@ -43,7 +45,7 @@ const LIB_TYPES = [
 const LIB_LABELS = Object.fromEntries(LIB_TYPES);
 
 export function LiabilitiesPage() {
-  const { getCsrfToken } = useAuth();
+  const { getCsrfToken, refreshPendingSyncCount } = useAuth();
   const [data, setData] = useState({ items: [], summary: { activeCount: 0, totalPrincipalPaise: "0", totalOutstandingPaise: "0", totalRepaidPaise: "0" } });
   const [accounts, setAccounts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -65,18 +67,19 @@ export function LiabilitiesPage() {
 
   const refresh = useCallback(async (signal) => {
     const [lib, acc] = await Promise.all([
-      requestJson(API_ROUTES.LIABILITIES, { method: "GET", signal }),
+      listLiabilities(signal),
       listAccounts({ includeArchived: false, signal })
     ]);
     if (signal?.aborted) return;
     setData(lib);
     setAccounts(acc.items);
-  }, []);
+    void refreshPendingSyncCount?.();
+  }, [refreshPendingSyncCount]);
 
   useEffect(() => {
     const c = new AbortController();
     Promise.all([
-      requestJson(API_ROUTES.LIABILITIES, { method: "GET", signal: c.signal }),
+      listLiabilities(c.signal),
       listAccounts({ includeArchived: false, signal: c.signal })
     ])
       .then(([lib, acc]) => { if (!c.signal.aborted) { setData(lib); setAccounts(acc.items); } })
@@ -92,11 +95,9 @@ export function LiabilitiesPage() {
       const principalPaise = rupeesToPaiseString(principal);
       const outstandingPaise = rupeesToPaiseString(outstanding || principal, { allowZero: true });
       const interestRateBps = Math.round(Number(ratePercent || 0) * 100);
-      const token = await getCsrfToken();
-      await requestJson(API_ROUTES.LIABILITIES, {
-        method: "POST",
-        headers: { [CSRF_HEADER_NAME]: token },
-        body: JSON.stringify({
+      const token = await getCsrfToken().catch(() => null);
+      await createLiability(
+        {
           name: name.trim(),
           type,
           principalPaise,
@@ -105,8 +106,9 @@ export function LiabilitiesPage() {
           rateType,
           dueDayOfMonth: dueDay ? Number(dueDay) : null,
           startDate
-        })
-      });
+        },
+        token
+      );
       setName("");
       setPrincipal("");
       setOutstanding("");
@@ -123,16 +125,16 @@ export function LiabilitiesPage() {
     setError("");
     try {
       const amountPaise = rupeesToPaiseString(payAmount);
-      const token = await getCsrfToken();
-      await requestJson(`${API_ROUTES.LIABILITIES}/${encodeURIComponent(payTarget.id)}/payments`, {
-        method: "POST",
-        headers: { [CSRF_HEADER_NAME]: token },
-        body: JSON.stringify({
+      const token = await getCsrfToken().catch(() => null);
+      await recordLiabilityPayment(
+        payTarget.id,
+        {
           amountPaise,
           date: getTodayInIst(),
           accountId: payAccountId || null
-        })
-      });
+        },
+        token
+      );
       setPayTarget(null);
       setPayAmount("");
       setPayAccountId("");
@@ -142,11 +144,16 @@ export function LiabilitiesPage() {
     }
   };
 
+  const isOfflineSource = data?.source === "local-indexeddb";
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Liabilities &amp; Debt</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground">Liabilities &amp; Debt</h2>
+            {isOfflineSource && <Badge variant="outline">Offline cache</Badge>}
+          </div>
           <p className="mt-1 text-sm text-muted-foreground">
             Monitor loans, credit cards, repayment progress, and atomic account-linked debt payments.
           </p>

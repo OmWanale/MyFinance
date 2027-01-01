@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { API_ROUTES, CSRF_HEADER_NAME } from "@my-finance/shared";
 import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth.js";
-import { requestJson } from "@/lib/api-client.js";
 import { getStoredTheme, saveAndApplyTheme } from "@/lib/theme.js";
+import { updatePreferences } from "@/services/settings-api.js";
 
 function resolveCurrentlyDark(theme) {
   if (theme === "dark") return true;
@@ -16,7 +15,7 @@ function resolveCurrentlyDark(theme) {
 }
 
 export function ThemeToggle() {
-  const { isAuthenticated, getCsrfToken } = useAuth();
+  const { isAuthenticated, getCsrfToken, refreshPendingSyncCount } = useAuth();
   const [isDark, setIsDark] = useState(() =>
     resolveCurrentlyDark(getStoredTheme())
   );
@@ -41,13 +40,9 @@ export function ThemeToggle() {
 
     if (isAuthenticated) {
       getCsrfToken()
-        .then((token) =>
-          requestJson(API_ROUTES.SETTINGS_PREFERENCES, {
-            method: "PATCH",
-            headers: { [CSRF_HEADER_NAME]: token },
-            body: JSON.stringify({ theme: nextTheme })
-          })
-        )
+        .catch(() => null)
+        .then((token) => updatePreferences({ theme: nextTheme }, token))
+        .then(() => void refreshPendingSyncCount?.())
         .catch(() => {
           // Local theme already applied; ignore background sync failures.
         });

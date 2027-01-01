@@ -29,7 +29,9 @@ export const API_ROUTES = Object.freeze({
   AI_STATUS: `${API_PREFIX}/assistant/status`,
   AI_CONVERSATIONS: `${API_PREFIX}/assistant/conversations`,
   AI_ASK: `${API_PREFIX}/assistant/ask`,
-  SYNC_BATCH: `${API_PREFIX}/sync/transactions`
+  SYNC_BATCH: `${API_PREFIX}/sync/transactions`,
+  SYNC_PUSH: `${API_PREFIX}/sync/push`,
+  SYNC_CHANGES: `${API_PREFIX}/sync/changes`
 });
 
 export const GOAL_STATUSES = Object.freeze(["ACTIVE", "COMPLETED", "ARCHIVED"]);

@@ -8,6 +8,7 @@ import {
 import { AppShell } from "@/components/layout/app-shell.jsx";
 import { PLACEHOLDER_MODULE_ITEMS } from "@/components/layout/nav-items.js";
 import { AuthProvider } from "@/context/auth-provider.jsx";
+import { PwaStatusBanner } from "@/components/pwa/pwa-status-banner.jsx";
 
 const LoginPage = lazy(() =>
   import("@/pages/login-page.jsx").then((m) => ({ default: m.LoginPage }))
@@ -126,6 +127,7 @@ export default function App() {
             </Route>
           </Routes>
         </Suspense>
+        <PwaStatusBanner />
       </AuthProvider>
     </BrowserRouter>
   );

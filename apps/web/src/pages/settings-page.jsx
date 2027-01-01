@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { API_ROUTES, CSRF_HEADER_NAME } from "@my-finance/shared";
 import { AlertCircle, CheckCircle2, Loader2, ShieldAlert } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -15,13 +14,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth.js";
-import { requestJson } from "@/lib/api-client.js";
 import { saveAndApplyTheme } from "@/lib/theme.js";
 import { listAccounts } from "@/services/accounts-api.js";
 import { listCategories } from "@/services/categories-api.js";
+import {
+  changePassword,
+  getSettings,
+  logoutAllSessions,
+  updatePreferences,
+  updateProfile
+} from "@/services/settings-api.js";
 
 export function SettingsPage() {
-  const { user, getCsrfToken, logout, refreshUser } = useAuth();
+  const { user, getCsrfToken, logout, refreshUser, refreshPendingSyncCount } = useAuth();
   const navigate = useNavigate();
 
   const [name, setName] = useState(user?.name ?? "");
@@ -41,6 +46,7 @@ export function SettingsPage() {
   const [categories, setCategories] = useState([]);
   const [curPassword, setCurPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [isOfflineSource, setIsOfflineSource] = useState(false);
 
   const [isLoading, setIsLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -49,12 +55,13 @@ export function SettingsPage() {
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([
-      requestJson(API_ROUTES.SETTINGS, { method: "GET", signal: controller.signal }),
+      getSettings({ fallbackUser: user, signal: controller.signal }),
       listAccounts({ includeArchived: false, signal: controller.signal }),
-      listCategories({ includeArchived: false, signal: controller.signal })
+      listCategories({ includeArchived: false, signal: controller.signal }).catch(() => [])
     ])
       .then(([sData, accData, catData]) => {
         if (controller.signal.aborted) return;
+        setIsOfflineSource(sData.source === "local-indexeddb");
         setName(sData.profile.name);
         setPrefs({
           ...sData.preferences,
@@ -79,7 +86,7 @@ export function SettingsPage() {
         if (!controller.signal.aborted) setIsLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [user]);
 
   const flash = (msg) => {
     setError("");
@@ -90,11 +97,7 @@ export function SettingsPage() {
     e.preventDefault();
     try {
       const token = await getCsrfToken();
-      await requestJson(API_ROUTES.SETTINGS_PROFILE, {
-        method: "PATCH",
-        headers: { [CSRF_HEADER_NAME]: token },
-        body: JSON.stringify({ name })
-      });
+      await updateProfile({ name }, token);
       await refreshUser?.();
       flash("Profile updated.");
     } catch (err) {
@@ -106,11 +109,9 @@ export function SettingsPage() {
   const handlePrefsSave = async (e) => {
     e.preventDefault();
     try {
-      const token = await getCsrfToken();
-      await requestJson(API_ROUTES.SETTINGS_PREFERENCES, {
-        method: "PATCH",
-        headers: { [CSRF_HEADER_NAME]: token },
-        body: JSON.stringify({
+      const token = await getCsrfToken().catch(() => null);
+      const res = await updatePreferences(
+        {
           currency: prefs.currency,
           dateFormat: prefs.dateFormat,
           timezone: prefs.timezone,
@@ -120,10 +121,17 @@ export function SettingsPage() {
           defaultIncomeCategoryId: prefs.defaultIncomeCategoryId || null,
           defaultExpenseCategoryId: prefs.defaultExpenseCategoryId || null,
           trackingStartDate: prefs.trackingStartDate || null
-        })
-      });
+        },
+        token
+      );
       saveAndApplyTheme(prefs.theme);
-      flash("Preferences saved.");
+      void refreshPendingSyncCount?.();
+      if (res?.source === "local-indexeddb") {
+        setIsOfflineSource(true);
+        flash("Preferences saved locally and queued for sync.");
+      } else {
+        flash("Preferences saved.");
+      }
     } catch (err) {
       setMessage("");
       setError(err instanceof Error ? err.message : "Failed to save preferences.");
@@ -134,11 +142,7 @@ export function SettingsPage() {
     e.preventDefault();
     try {
       const token = await getCsrfToken();
-      await requestJson(API_ROUTES.SETTINGS_PASSWORD, {
-        method: "POST",
-        headers: { [CSRF_HEADER_NAME]: token },
-        body: JSON.stringify({ currentPassword: curPassword, newPassword })
-      });
+      await changePassword({ currentPassword: curPassword, newPassword }, token);
       setCurPassword("");
       setNewPassword("");
       flash("Password updated and all other sessions revoked.");
@@ -151,10 +155,7 @@ export function SettingsPage() {
   const handleLogoutAll = async () => {
     try {
       const token = await getCsrfToken();
-      await requestJson(API_ROUTES.SETTINGS_LOGOUT_ALL, {
-        method: "POST",
-        headers: { [CSRF_HEADER_NAME]: token }
-      });
+      await logoutAllSessions(token);
       await logout().catch(() => {});
       navigate("/login", { replace: true });
     } catch (err) {
@@ -171,7 +172,10 @@ export function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-foreground">Settings &amp; Personalization</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Settings &amp; Personalization</h2>
+          {isOfflineSource && <Badge variant="outline">Offline cache</Badge>}
+        </div>
         <p className="mt-1 text-sm text-muted-foreground">
           Manage your profile, display preferences, theme, security, and active sessions. Integer-paise storage is always preserved.
         </p>
@@ -195,18 +199,18 @@ export function SettingsPage() {
             <form onSubmit={handleProfileSave} className="space-y-4">
               <div className="space-y-1.5"><Label htmlFor="set-name">Full name</Label><Input id="set-name" value={name} onChange={(e) => setName(e.target.value)} /></div>
               <div className="space-y-1.5"><Label htmlFor="set-email">Email</Label><Input id="set-email" type="email" autoComplete="email" value={user?.email ?? ""} disabled /></div>
-              <Button type="submit">Save Profile</Button>
+              <Button type="submit" disabled={isOfflineSource}>Save Profile</Button>
             </form>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Change Password</CardTitle><CardDescription>Protected with Argon2id hashing</CardDescription></CardHeader>
+          <CardHeader><CardTitle>Change Password</CardTitle><CardDescription>{isOfflineSource ? "Requires internet connection" : "Protected with Argon2id hashing"}</CardDescription></CardHeader>
           <CardContent>
             <form onSubmit={handlePasswordChange} className="space-y-4">
-              <div className="space-y-1.5"><Label htmlFor="cur-pw">Current password</Label><Input id="cur-pw" type="password" autoComplete="current-password" value={curPassword} onChange={(e) => setCurPassword(e.target.value)} /></div>
-              <div className="space-y-1.5"><Label htmlFor="new-pw">New password</Label><Input id="new-pw" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></div>
-              <Button type="submit">Update Password</Button>
+              <div className="space-y-1.5"><Label htmlFor="cur-pw">Current password</Label><Input id="cur-pw" type="password" autoComplete="current-password" value={curPassword} onChange={(e) => setCurPassword(e.target.value)} disabled={isOfflineSource} /></div>
+              <div className="space-y-1.5"><Label htmlFor="new-pw">New password</Label><Input id="new-pw" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} disabled={isOfflineSource} /></div>
+              <Button type="submit" disabled={isOfflineSource}>Update Password</Button>
             </form>
           </CardContent>
         </Card>
@@ -244,7 +248,7 @@ export function SettingsPage() {
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
           <div><CardTitle>Active Sessions</CardTitle><CardDescription>Signed-in browsers and devices</CardDescription></div>
-          <Button variant="destructive" size="sm" onClick={handleLogoutAll}>
+          <Button variant="destructive" size="sm" onClick={handleLogoutAll} disabled={isOfflineSource}>
             <ShieldAlert className="h-4 w-4" /> Logout All Sessions
           </Button>
         </CardHeader>

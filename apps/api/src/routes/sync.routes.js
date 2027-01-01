@@ -10,6 +10,36 @@ import { requireCsrfToken } from "../middleware/csrf.js";
 import { validateBody } from "../middleware/validate.js";
 import { parseDateOnly } from "../repositories/finance-serializers.js";
 import { computeAccountBalance } from "../services/balance.js";
+import {
+  getIncrementalChanges,
+  processSyncOperation
+} from "../services/sync.service.js";
+
+const syncPushOpSchema = z.object({
+  opId: z.string().trim().min(1).max(120),
+  entityType: z.enum([
+    "account",
+    "transaction",
+    "budget",
+    "savingsGoal",
+    "recurringTransaction",
+    "investment",
+    "liability",
+    "liabilityPayment",
+    "userPreferences"
+  ]),
+  localId: z.string().trim().min(1).max(120),
+  serverId: z.string().trim().max(120).nullable().optional(),
+  operation: z.enum(["CREATE", "UPDATE", "DELETE", "ARCHIVE"]),
+  clientRequestId: z.string().trim().max(120).nullable().optional(),
+  expectedServerUpdatedAt: z.string().datetime().nullable().optional(),
+  payload: z.record(z.string(), z.unknown()).nullable().optional()
+});
+
+const syncPushSchema = z.object({
+  operations: z.array(syncPushOpSchema).min(1).max(100),
+  serverIdMap: z.record(z.string(), z.string()).optional()
+});
 
 const syncItemSchema = z.object({
   clientRequestId: z.string().trim().min(8).max(120),
@@ -101,6 +131,48 @@ export function createSyncRouter({ authRepo, prismaClient = prisma }) {
     res.json({
       success: true,
       data: { results },
+      timestamp: new Date().toISOString()
+    });
+  });
+
+  router.get("/changes", async (req, res, next) => {
+    try {
+      const since = typeof req.query.since === "string" ? req.query.since : null;
+      const data = await getIncrementalChanges(prismaClient, req.user.id, since);
+      res.json({
+        success: true,
+        data,
+        timestamp: new Date().toISOString()
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post("/push", requireCsrfToken, validateBody(syncPushSchema), async (req, res) => {
+    const userId = req.user.id;
+    const serverIdMap = { ...(req.validatedBody.serverIdMap ?? {}) };
+    const results = [];
+
+    for (const op of req.validatedBody.operations) {
+      try {
+        const outcome = await processSyncOperation(prismaClient, userId, op, serverIdMap);
+        results.push(outcome);
+      } catch (err) {
+        results.push({
+          opId: op.opId,
+          localId: op.localId,
+          entityType: op.entityType,
+          status: "retryable",
+          retryable: true,
+          message: err instanceof Error ? err.message : "Transient sync failure."
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      data: { results, serverIdMap, serverTime: new Date().toISOString() },
       timestamp: new Date().toISOString()
     });
   });
