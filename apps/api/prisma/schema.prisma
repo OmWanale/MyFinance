@@ -1,0 +1,531 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Monetary Value Convention (applies to all future financial models):
+// - Store every monetary value as integer paise using PostgreSQL BIGINT (`BigInt @db.BigInt`).
+// - Never use Float, Decimal approximation, or JavaScript floating-point math for financial calculations.
+// - Example: ₹1,250.50 is persisted as 125050n in a BIGINT column.
+
+/// Minimal Phase 1 metadata model to verify Prisma schema and PostgreSQL migrations.
+/// Financial domain models will be added in subsequent phases.
+model AppMetadata {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("app_metadata")
+}
+
+/// Authenticated user identity. All future financial models must reference `userId`
+/// to enforce strict per-user data isolation.
+model User {
+  id                 String              @id @default(cuid())
+  name               String              @db.VarChar(100)
+  email              String              @unique @db.VarChar(254)
+  passwordHash       String              @map("password_hash")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  sessions           Session[]
+  accounts           Account[]
+  categories         Category[]
+  transactions       Transaction[]
+  budgets            Budget[]
+  savingsGoals       SavingsGoal[]
+  savingsGoalEntries SavingsGoalEntry[]
+  recurringSchedules RecurringTransaction[]
+  recurringExecs     RecurringExecution[]
+  preferences        UserPreferences?
+  investments        Investment[]
+  liabilities        Liability[]
+  aiConversations    AiConversation[]
+  financialAuditLogs FinancialAuditLog[]
+
+  @@map("users")
+}
+
+/// Server-side session record for opaque HTTP-only cookie authentication.
+/// Only SHA-256 digests of session and CSRF tokens are persisted.
+model Session {
+  id            String   @id @default(cuid())
+  tokenHash     String   @unique @map("token_hash") @db.Char(64)
+  csrfTokenHash String   @map("csrf_token_hash") @db.Char(64)
+  userId        String   @map("user_id")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt     DateTime @map("expires_at")
+  lastActiveAt  DateTime @default(now()) @map("last_active_at")
+  userAgent     String?  @map("user_agent") @db.VarChar(512)
+  ipAddress     String?  @map("ip_address") @db.VarChar(45)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// ---- Phase 3: Financial Core Models ----
+
+enum AccountType {
+  CASH
+  BANK
+  SAVINGS
+  OTHER
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  DEBIT_CARD
+  CREDIT_CARD
+  OTHER
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  ARCHIVE
+}
+
+/// Financial account owned by a single user.
+/// Current balance is derived strictly from openingBalancePaise + non-deleted transactions.
+model Account {
+  id                  String        @id @default(cuid())
+  userId              String        @map("user_id")
+  user                User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                String        @db.VarChar(80)
+  type                AccountType
+  openingBalancePaise BigInt        @default(0) @map("opening_balance_paise") @db.BigInt
+  isArchived          Boolean       @default(false) @map("is_archived")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+  transactions      Transaction[]          @relation("PrimaryAccountTransactions")
+  incomingTransfers Transaction[]          @relation("DestinationAccountTransfers")
+  savingsGoals      SavingsGoal[]
+  savingsEntries    SavingsGoalEntry[]
+  recurringItems    RecurringTransaction[]
+
+  @@unique([userId, name])
+  @@index([userId, isArchived])
+  @@map("accounts")
+}
+
+/// Income or expense category owned by a single user.
+model Category {
+  id           String        @id @default(cuid())
+  userId       String        @map("user_id")
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String        @db.VarChar(60)
+  type         CategoryType
+  isDefault    Boolean       @default(false) @map("is_default")
+  isArchived   Boolean       @default(false) @map("is_archived")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  transactions   Transaction[]
+  budgets        Budget[]
+  recurringItems RecurringTransaction[]
+
+  @@unique([userId, type, name])
+  @@index([userId, type, isArchived])
+  @@map("categories")
+}
+
+/// Immutable-friendly financial transaction record.
+/// Soft-deleted rows (`deletedAt != null`) preserve history while reversing balance effects.
+model Transaction {
+  id            String          @id @default(cuid())
+  userId        String          @map("user_id")
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type          TransactionType
+  amountPaise   BigInt          @map("amount_paise") @db.BigInt
+  accountId     String          @map("account_id")
+  account       Account         @relation("PrimaryAccountTransactions", fields: [accountId], references: [id], onDelete: Restrict)
+  toAccountId   String?         @map("to_account_id")
+  toAccount     Account?        @relation("DestinationAccountTransfers", fields: [toAccountId], references: [id], onDelete: Restrict)
+  categoryId    String?         @map("category_id")
+  category      Category?       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  date          DateTime        @db.Date
+  description   String          @db.VarChar(200)
+  notes         String?         @db.VarChar(1000)
+  paymentMethod       PaymentMethod        @default(OTHER) @map("payment_method")
+  clientRequestId     String?              @unique @map("client_request_id") @db.VarChar(120)
+  deletedAt           DateTime?            @map("deleted_at")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  savingsGoalEntries  SavingsGoalEntry[]
+  recurringExecutions RecurringExecution[]
+
+  @@index([userId, deletedAt, date])
+  @@index([userId, type, deletedAt])
+  @@index([userId, accountId, deletedAt])
+  @@index([userId, toAccountId, deletedAt])
+  @@index([userId, categoryId, deletedAt])
+  @@map("transactions")
+}
+
+/// Append-only audit log for financial record creation, updates, archiving, and reversals.
+model FinancialAuditLog {
+  id          String      @id @default(cuid())
+  userId      String      @map("user_id")
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entityType  String      @map("entity_type") @db.VarChar(32)
+  entityId    String      @map("entity_id")
+  action      AuditAction
+  beforeState Json?       @map("before_state")
+  afterState  Json?       @map("after_state")
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  @@index([userId, entityType, entityId])
+  @@index([userId, createdAt])
+  @@map("financial_audit_logs")
+}
+
+// ---- Phase 5: Budgets & Budget Tracking ----
+
+enum BudgetPeriod {
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+  CUSTOM
+}
+
+/// User-scoped spending budget covering either all expenses (categoryId = null)
+/// or a specific EXPENSE category over inclusive calendar dates [startDate, endDate].
+/// Monetary values are stored as integer paise using PostgreSQL BIGINT.
+model Budget {
+  id                  String       @id @default(cuid())
+  userId              String       @map("user_id")
+  user                User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                String       @db.VarChar(100)
+  description         String?      @db.VarChar(500)
+  amountPaise         BigInt       @map("amount_paise") @db.BigInt
+  period              BudgetPeriod
+  startDate           DateTime     @map("start_date") @db.Date
+  endDate             DateTime     @map("end_date") @db.Date
+  categoryId          String?      @map("category_id")
+  category            Category?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  warningThresholdBps Int          @default(8000) @map("warning_threshold_bps")
+  isArchived          Boolean      @default(false) @map("is_archived")
+  createdAt           DateTime     @default(now()) @map("created_at")
+  updatedAt           DateTime     @updatedAt @map("updated_at")
+
+  @@index([userId, isArchived, startDate, endDate])
+  @@index([userId, categoryId, isArchived])
+  @@map("budgets")
+}
+
+// ---- Prompt 1: Savings Goals & Recurring Transactions ----
+
+enum GoalStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum GoalEntryType {
+  CONTRIBUTION
+  WITHDRAWAL
+}
+
+enum RecurringFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum RecurringStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+  COMPLETED
+}
+
+/// Savings goal allocation tracker. Goal amounts are earmarks and NEVER add to
+/// total assets, income, or net worth (preventing double-counting with Account balances).
+model SavingsGoal {
+  id                String             @id @default(cuid())
+  userId            String             @map("user_id")
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name              String             @db.VarChar(100)
+  description       String?            @db.VarChar(500)
+  category          String?            @db.VarChar(60)
+  targetAmountPaise BigInt             @map("target_amount_paise") @db.BigInt
+  targetDate        DateTime?          @map("target_date") @db.Date
+  linkedAccountId   String?            @map("linked_account_id")
+  linkedAccount     Account?           @relation(fields: [linkedAccountId], references: [id], onDelete: Restrict)
+  status            GoalStatus         @default(ACTIVE)
+  completedAt       DateTime?          @map("completed_at")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  entries           SavingsGoalEntry[]
+
+  @@index([userId, status])
+  @@map("savings_goals")
+}
+
+/// Append-only contribution or withdrawal log for a SavingsGoal.
+model SavingsGoalEntry {
+  id            String        @id @default(cuid())
+  userId        String        @map("user_id")
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goalId        String        @map("goal_id")
+  goal          SavingsGoal   @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  type          GoalEntryType
+  amountPaise   BigInt        @map("amount_paise") @db.BigInt
+  date          DateTime      @db.Date
+  notes         String?       @db.VarChar(500)
+  accountId     String?       @map("account_id")
+  account       Account?      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  transactionId String?       @map("transaction_id")
+  transaction   Transaction?  @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  @@index([userId, goalId, date])
+  @@map("savings_goal_entries")
+}
+
+/// Scheduled recurring INCOME or EXPENSE template.
+model RecurringTransaction {
+  id                 String               @id @default(cuid())
+  userId             String               @map("user_id")
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name               String               @db.VarChar(100)
+  type               TransactionType
+  amountPaise        BigInt               @map("amount_paise") @db.BigInt
+  accountId          String               @map("account_id")
+  account            Account              @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  categoryId         String               @map("category_id")
+  category           Category             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  description        String               @db.VarChar(200)
+  notes              String?              @db.VarChar(1000)
+  paymentMethod      PaymentMethod        @default(OTHER) @map("payment_method")
+  frequency          RecurringFrequency
+  startDate          DateTime             @map("start_date") @db.Date
+  endDate            DateTime?            @map("end_date") @db.Date
+  nextOccurrenceDate DateTime             @map("next_occurrence_date") @db.Date
+  lastOccurrenceDate DateTime?            @map("last_occurrence_date") @db.Date
+  status             RecurringStatus      @default(ACTIVE)
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+  executions         RecurringExecution[]
+
+  @@index([userId, status, nextOccurrenceDate])
+  @@map("recurring_transactions")
+}
+
+/// Idempotency record preventing duplicate transaction generation per occurrence date.
+model RecurringExecution {
+  id             String               @id @default(cuid())
+  userId         String               @map("user_id")
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recurringId    String               @map("recurring_id")
+  recurring      RecurringTransaction @relation(fields: [recurringId], references: [id], onDelete: Cascade)
+  occurrenceDate DateTime             @map("occurrence_date") @db.Date
+  status         String               @db.VarChar(20)
+  transactionId  String?              @map("transaction_id")
+  transaction    Transaction?         @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  createdAt      DateTime             @default(now()) @map("created_at")
+
+  @@unique([recurringId, occurrenceDate])
+  @@index([userId, recurringId])
+  @@map("recurring_executions")
+}
+
+// ---- Prompt 2: Settings & Personalization ----
+
+model UserPreferences {
+  id                       String    @id @default(cuid())
+  userId                   String    @unique @map("user_id")
+  user                     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currency                 String    @default("INR") @db.VarChar(3)
+  dateFormat               String    @default("YYYY-MM-DD") @map("date_format") @db.VarChar(20)
+  timezone                 String    @default("Asia/Kolkata") @db.VarChar(64)
+  theme                    String    @default("light") @db.VarChar(16)
+  dashboardPrefs           Json?     @map("dashboard_prefs")
+  notificationPrefs        Json?     @map("notification_prefs")
+  defaultAccountId         String?   @map("default_account_id")
+  defaultIncomeCategoryId  String?   @map("default_income_category_id")
+  defaultExpenseCategoryId String?   @map("default_expense_category_id")
+  trackingStartDate        DateTime? @map("tracking_start_date") @db.Date
+  createdAt                DateTime  @default(now()) @map("created_at")
+  updatedAt                DateTime  @updatedAt @map("updated_at")
+
+  @@map("user_preferences")
+}
+
+// ---- Prompt 3: Investments & Liabilities ----
+
+enum InvestmentType {
+  STOCK
+  MUTUAL_FUND
+  FIXED_DEPOSIT
+  GOLD
+  BOND
+  OTHER
+}
+
+enum InvestmentTxType {
+  BUY
+  SELL
+}
+
+enum LiabilityType {
+  LOAN
+  CREDIT_CARD
+  PERSONAL_DEBT
+  EDUCATION_LOAN
+  VEHICLE_LOAN
+  OTHER
+}
+
+enum InterestRateType {
+  FIXED
+  VARIABLE
+}
+
+/// Investment holding with manually updated valuation (no invented live market prices).
+/// All monetary fields stored as integer paise (BIGINT).
+model Investment {
+  id                  String                  @id @default(cuid())
+  userId              String                  @map("user_id")
+  user                User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                String                  @db.VarChar(120)
+  type                InvestmentType
+  unitsMilli          BigInt                  @default(0) @map("units_milli") @db.BigInt
+  investedAmountPaise BigInt                  @default(0) @map("invested_amount_paise") @db.BigInt
+  currentValuePaise   BigInt                  @default(0) @map("current_value_paise") @db.BigInt
+  purchaseDate        DateTime                @map("purchase_date") @db.Date
+  notes               String?                 @db.VarChar(500)
+  isArchived          Boolean                 @default(false) @map("is_archived")
+  createdAt           DateTime                @default(now()) @map("created_at")
+  updatedAt           DateTime                @updatedAt @map("updated_at")
+  transactions        InvestmentTransaction[]
+  valuations          InvestmentValuation[]
+
+  @@index([userId, isArchived])
+  @@map("investments")
+}
+
+model InvestmentTransaction {
+  id            String           @id @default(cuid())
+  userId        String           @map("user_id")
+  investmentId  String           @map("investment_id")
+  investment    Investment       @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  type          InvestmentTxType
+  unitsMilli    BigInt           @default(0) @map("units_milli") @db.BigInt
+  amountPaise   BigInt           @map("amount_paise") @db.BigInt
+  date          DateTime         @db.Date
+  accountId     String?          @map("account_id")
+  transactionId String?          @map("transaction_id")
+  notes         String?          @db.VarChar(500)
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  @@index([userId, investmentId, date])
+  @@map("investment_transactions")
+}
+
+model InvestmentValuation {
+  id           String     @id @default(cuid())
+  userId       String     @map("user_id")
+  investmentId String     @map("investment_id")
+  investment   Investment @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  valuePaise   BigInt     @map("value_paise") @db.BigInt
+  asOfDate     DateTime   @map("as_of_date") @db.Date
+  notes        String?    @db.VarChar(300)
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@index([userId, investmentId, asOfDate])
+  @@map("investment_valuations")
+}
+
+/// Liability or debt account tracked strictly in integer paise (BIGINT).
+model Liability {
+  id               String             @id @default(cuid())
+  userId           String             @map("user_id")
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String             @db.VarChar(120)
+  type             LiabilityType
+  principalPaise   BigInt             @map("principal_paise") @db.BigInt
+  outstandingPaise BigInt             @map("outstanding_paise") @db.BigInt
+  interestRateBps  Int                @default(0) @map("interest_rate_bps")
+  rateType         InterestRateType   @default(FIXED) @map("rate_type")
+  emiPaise         BigInt?            @map("emi_paise") @db.BigInt
+  dueDayOfMonth    Int?               @map("due_day_of_month")
+  startDate        DateTime           @map("start_date") @db.Date
+  endDate          DateTime?          @map("end_date") @db.Date
+  notes            String?            @db.VarChar(500)
+  isArchived       Boolean            @default(false) @map("is_archived")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+  payments         LiabilityPayment[]
+
+  @@index([userId, isArchived])
+  @@map("liabilities")
+}
+
+model LiabilityPayment {
+  id            String    @id @default(cuid())
+  userId        String    @map("user_id")
+  liabilityId   String    @map("liability_id")
+  liability     Liability @relation(fields: [liabilityId], references: [id], onDelete: Cascade)
+  amountPaise   BigInt    @map("amount_paise") @db.BigInt
+  date          DateTime  @db.Date
+  accountId     String?   @map("account_id")
+  transactionId String?   @map("transaction_id")
+  notes         String?   @db.VarChar(500)
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([userId, liabilityId, date])
+  @@map("liability_payments")
+}
+
+// ---- Prompt 4: AI Personal Finance Assistant ----
+
+model AiConversation {
+  id        String      @id @default(cuid())
+  userId    String      @map("user_id")
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String      @db.VarChar(120)
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+  messages  AiMessage[]
+
+  @@index([userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String         @id @default(cuid())
+  conversationId String         @map("conversation_id")
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String         @db.VarChar(16)
+  content        String
+  isAiGenerated  Boolean        @default(false) @map("is_ai_generated")
+  factsSnapshot  Json?          @map("facts_snapshot")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  @@index([conversationId, createdAt])
+  @@map("ai_messages")
+}

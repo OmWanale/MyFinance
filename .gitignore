@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+
+# Environment variables (never commit real secrets)
+.env
+.env.*
+!.env.example
+
+# Credentials & keys
+*.pem
+*.key
+*.jks
+*.keystore
+
+# Local database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Android build outputs
+android/app/build/
+android/.gradle/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Coverage and testing
+coverage/
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Prisma generated client artifacts (if output is customized)
+apps/api/generated/

@@ -1,0 +1,556 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  TRANSACTION_TYPES,
+  TRANSACTION_TYPE_LABELS,
+  formatPaiseToInr
+} from "@my-finance/shared";
+import {
+  AlertCircle,
+  ArrowLeftRight,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Plus,
+  Search,
+  Tags
+} from "lucide-react";
+import { CategoryManagerDialog } from "@/components/finance/category-manager-dialog.jsx";
+import { ConfirmDialog } from "@/components/finance/confirm-dialog.jsx";
+import { TransactionFormDialog } from "@/components/finance/transaction-form-dialog.jsx";
+import { TransactionTable } from "@/components/finance/transaction-table.jsx";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { useAuth } from "@/hooks/use-auth.js";
+import { listAccounts } from "@/services/accounts-api.js";
+import { listCategories } from "@/services/categories-api.js";
+import {
+  createTransaction,
+  deleteTransaction,
+  listTransactions,
+  updateTransaction
+} from "@/services/transactions-api.js";
+
+export function TransactionsLedger({
+  title,
+  description,
+  fixedType = null,
+  defaultFormType = "EXPENSE",
+  defaultCategoryType = "EXPENSE"
+}) {
+  const { getCsrfToken } = useAuth();
+  const [accounts, setAccounts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [totals, setTotals] = useState({ incomePaise: "0", expensePaise: "0" });
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: 20,
+    totalCount: 0,
+    totalPages: 1
+  });
+
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState(fixedType ?? "");
+  const [accountFilter, setAccountFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [sortBy, setSortBy] = useState("date");
+  const [sortOrder, setSortOrder] = useState("desc");
+  const [page, setPage] = useState(1);
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [txDialogOpen, setTxDialogOpen] = useState(false);
+  const [txDialogType, setTxDialogType] = useState(defaultFormType);
+  const [editingTx, setEditingTx] = useState(null);
+  const [deletingTx, setDeletingTx] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
+
+  const refreshMetadata = useCallback(async (signal) => {
+    const [accountsData, categoriesData] = await Promise.all([
+      listAccounts({ includeArchived: true, signal }),
+      listCategories({ includeArchived: true, signal })
+    ]);
+    if (signal?.aborted) return;
+    setAccounts(accountsData.items);
+    setCategories(categoriesData);
+  }, []);
+
+  const refreshTransactions = useCallback(
+    async (signal) => {
+      try {
+        setError("");
+        const data = await listTransactions(
+          {
+            search: search.trim() || undefined,
+            type: fixedType ?? (typeFilter || undefined),
+            accountId: accountFilter || undefined,
+            categoryId: categoryFilter || undefined,
+            startDate: startDate || undefined,
+            endDate: endDate || undefined,
+            sortBy,
+            sortOrder,
+            page,
+            limit: 20
+          },
+          signal
+        );
+        if (signal?.aborted) return;
+        setTransactions(data.items);
+        setPagination(data.pagination);
+        setTotals(data.totals);
+      } catch (err) {
+        if (signal?.aborted) return;
+        setError(
+          err instanceof Error ? err.message : "Failed to load transactions."
+        );
+      } finally {
+        if (!signal?.aborted) {
+          setIsLoading(false);
+        }
+      }
+    },
+    [
+      search,
+      fixedType,
+      typeFilter,
+      accountFilter,
+      categoryFilter,
+      startDate,
+      endDate,
+      sortBy,
+      sortOrder,
+      page
+    ]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      listAccounts({ includeArchived: true, signal: controller.signal }),
+      listCategories({ includeArchived: true, signal: controller.signal })
+    ])
+      .then(([accountsData, categoriesData]) => {
+        if (controller.signal.aborted) return;
+        setAccounts(accountsData.items);
+        setCategories(categoriesData);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Failed to load accounts or categories."
+          );
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listTransactions(
+      {
+        search: search.trim() || undefined,
+        type: fixedType ?? (typeFilter || undefined),
+        accountId: accountFilter || undefined,
+        categoryId: categoryFilter || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        sortBy,
+        sortOrder,
+        page,
+        limit: 20
+      },
+      controller.signal
+    )
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setError("");
+        setTransactions(data.items);
+        setPagination(data.pagination);
+        setTotals(data.totals);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setError(
+          err instanceof Error ? err.message : "Failed to load transactions."
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [
+    search,
+    fixedType,
+    typeFilter,
+    accountFilter,
+    categoryFilter,
+    startDate,
+    endDate,
+    sortBy,
+    sortOrder,
+    page
+  ]);
+
+  const handleSaveTransaction = async (payload) => {
+    const token = await getCsrfToken();
+    if (editingTx) {
+      await updateTransaction(editingTx.id, payload, token);
+    } else {
+      await createTransaction(payload, token);
+    }
+    await Promise.all([refreshTransactions(), refreshMetadata()]);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingTx) return;
+    setIsDeleting(true);
+    try {
+      const token = await getCsrfToken();
+      await deleteTransaction(deletingTx.id, token);
+      setDeletingTx(null);
+      await Promise.all([refreshTransactions(), refreshMetadata()]);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to delete transaction."
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const openCreateDialog = (nextType) => {
+    setEditingTx(null);
+    setTxDialogType(nextType);
+    setTxDialogOpen(true);
+  };
+
+  const availableCategoryFilters = fixedType
+    ? categories.filter((c) => c.type === fixedType)
+    : categories;
+
+  const hasActiveAccounts = accounts.some((a) => !a.isArchived);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+            {title}
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setCategoryDialogOpen(true)}
+          >
+            <Tags aria-hidden="true" />
+            Categories
+          </Button>
+          {fixedType ? (
+            <Button
+              type="button"
+              onClick={() => openCreateDialog(fixedType)}
+              disabled={!hasActiveAccounts}
+            >
+              <Plus aria-hidden="true" />
+              Add {TRANSACTION_TYPE_LABELS[fixedType]}
+            </Button>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => openCreateDialog("TRANSFER")}
+                disabled={accounts.filter((a) => !a.isArchived).length < 2}
+              >
+                <ArrowLeftRight aria-hidden="true" />
+                Transfer
+              </Button>
+              <Button
+                type="button"
+                onClick={() => openCreateDialog("EXPENSE")}
+                disabled={!hasActiveAccounts}
+              >
+                <Plus aria-hidden="true" />
+                Add Transaction
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {!isLoading && !hasActiveAccounts && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Create an active account on the <strong>Accounts</strong> page before
+          recording transactions.
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {fixedType !== "EXPENSE" && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Total Income (Filtered)</CardDescription>
+              <CardTitle className="text-2xl tabular-nums text-emerald-700">
+                {formatPaiseToInr(totals.incomePaise)}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+        )}
+        {fixedType !== "INCOME" && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Total Expenses (Filtered)</CardDescription>
+              <CardTitle className="text-2xl tabular-nums text-red-700">
+                {formatPaiseToInr(totals.expensePaise)}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+        )}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Matching Records</CardDescription>
+            <CardTitle className="text-2xl tabular-nums">
+              {pagination.totalCount}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+      </div>
+
+      <Card>
+        <CardContent className="grid gap-3 p-4 md:grid-cols-2 lg:grid-cols-6">
+          <div className="relative lg:col-span-2">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              placeholder="Search description or notes..."
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              className="pl-8"
+              aria-label="Search transactions"
+            />
+          </div>
+
+          {!fixedType && (
+            <Select
+              aria-label="Filter by type"
+              value={typeFilter}
+              onChange={(event) => {
+                setTypeFilter(event.target.value);
+                setCategoryFilter("");
+                setPage(1);
+              }}
+            >
+              <option value="">All types</option>
+              {TRANSACTION_TYPES.map((option) => (
+                <option key={option} value={option}>
+                  {TRANSACTION_TYPE_LABELS[option]}
+                </option>
+              ))}
+            </Select>
+          )}
+
+          <Select
+            aria-label="Filter by account"
+            value={accountFilter}
+            onChange={(event) => {
+              setAccountFilter(event.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All accounts</option>
+            {accounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name}
+              </option>
+            ))}
+          </Select>
+
+          <Select
+            aria-label="Filter by category"
+            value={categoryFilter}
+            onChange={(event) => {
+              setCategoryFilter(event.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All categories</option>
+            {availableCategoryFilters.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </Select>
+
+          <Select
+            aria-label="Sort transactions"
+            value={`${sortBy}:${sortOrder}`}
+            onChange={(event) => {
+              const [nextSortBy, nextSortOrder] = event.target.value.split(":");
+              setSortBy(nextSortBy);
+              setSortOrder(nextSortOrder);
+              setPage(1);
+            }}
+          >
+            <option value="date:desc">Newest first</option>
+            <option value="date:asc">Oldest first</option>
+            <option value="amountPaise:desc">Highest amount</option>
+            <option value="amountPaise:asc">Lowest amount</option>
+          </Select>
+
+          <div className="flex items-center gap-2 lg:col-span-2">
+            <Input
+              type="date"
+              aria-label="Start date"
+              value={startDate}
+              onChange={(event) => {
+                setStartDate(event.target.value);
+                setPage(1);
+              }}
+            />
+            <span className="text-xs text-muted-foreground">to</span>
+            <Input
+              type="date"
+              aria-label="End date"
+              value={endDate}
+              onChange={(event) => {
+                setEndDate(event.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      {isLoading ? (
+        <Card>
+          <CardContent className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            Loading transactions...
+          </CardContent>
+        </Card>
+      ) : transactions.length === 0 ? (
+        <Card className="border-dashed">
+          <CardHeader className="items-center text-center">
+            <CardTitle>No transactions found</CardTitle>
+            <CardDescription className="max-w-md">
+              {pagination.totalCount === 0 && !search && !startDate && !endDate
+                ? "Record your first entry to see live balances and transaction history."
+                : "Try adjusting your search or filter criteria."}
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          <TransactionTable
+            transactions={transactions}
+            onEdit={(tx) => {
+              setEditingTx(tx);
+              setTxDialogType(tx.type);
+              setTxDialogOpen(true);
+            }}
+            onDelete={(tx) => setDeletingTx(tx)}
+          />
+
+          <div className="flex items-center justify-between text-sm text-muted-foreground">
+            <span>
+              Page {pagination.page} of {pagination.totalPages} (
+              {pagination.totalCount} total)
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pagination.page <= 1}
+                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+              >
+                <ChevronLeft aria-hidden="true" />
+                Previous
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pagination.page >= pagination.totalPages}
+                onClick={() => setPage((prev) => prev + 1)}
+              >
+                Next
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <TransactionFormDialog
+        open={txDialogOpen}
+        onOpenChange={setTxDialogOpen}
+        accounts={accounts}
+        categories={categories}
+        transaction={editingTx}
+        initialType={txDialogType}
+        lockType={Boolean(fixedType)}
+        onSubmit={handleSaveTransaction}
+      />
+
+      <CategoryManagerDialog
+        open={categoryDialogOpen}
+        onOpenChange={setCategoryDialogOpen}
+        categories={categories}
+        defaultType={defaultCategoryType}
+        onCategoriesChanged={refreshMetadata}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deletingTx)}
+        onOpenChange={(open) => {
+          if (!open) setDeletingTx(null);
+        }}
+        title="Delete transaction?"
+        description={
+          deletingTx
+            ? `This will safely reverse "${deletingTx.description}" (${formatPaiseToInr(deletingTx.amountPaise)}) from affected account balances and preserve an audit record.`
+            : ""
+        }
+        confirmLabel="Delete & reverse"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDelete}
+      />
+    </div>
+  );
+}

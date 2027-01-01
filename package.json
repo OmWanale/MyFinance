@@ -1,0 +1,31 @@
+{
+  "name": "my-finance",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "My Finance personal finance management monorepo (JavaScript / ES modules)",
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @my-finance/api --filter @my-finance/web dev",
+    "dev:api": "pnpm --filter @my-finance/api dev",
+    "dev:web": "pnpm --filter @my-finance/web dev",
+    "build": "pnpm --filter @my-finance/web build",
+    "build:web": "pnpm --filter @my-finance/web build",
+    "preview:web": "pnpm --filter @my-finance/web preview",
+    "lint": "pnpm --recursive --if-present lint",
+    "test": "pnpm --recursive --if-present test",
+    "prisma:generate": "pnpm --filter @my-finance/api prisma:generate",
+    "prisma:validate": "pnpm --filter @my-finance/api prisma:validate",
+    "prisma:migrate": "pnpm --filter @my-finance/api prisma:migrate",
+    "clean": "pnpm --recursive --if-present clean"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "eslint": "^9.39.0",
+    "globals": "^17.15.1"
+  }
+}
