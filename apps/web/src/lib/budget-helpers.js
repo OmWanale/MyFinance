@@ -11,7 +11,7 @@ export function getBudgetStatusMeta(status) {
   if (status === "NEAR_LIMIT") {
     return {
       variant: "outline",
-      badgeClass: "border-amber-300 bg-amber-50 text-amber-800",
+      badgeClass: "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-200",
       barColorClass: "bg-amber-500",
       textClass: "text-amber-700"
     };

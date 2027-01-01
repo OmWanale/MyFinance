@@ -136,16 +136,16 @@ export function ApiStatusCard() {
           </dl>
         )}
         {state.status === "error" && (
-          <div className="rounded-lg border border-red-200 bg-red-50/70 p-4 text-sm text-red-800">
+          <div className="rounded-lg border border-red-200 bg-red-50/70 p-4 text-sm text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
             <p className="font-medium">Could not verify backend connectivity</p>
-            <p className="mt-1 text-red-700">{state.message}</p>
-            <p className="mt-2 text-xs text-red-700">
+            <p className="mt-1 text-red-700 dark:text-red-300">{state.message}</p>
+            <p className="mt-2 text-xs text-red-700 dark:text-red-300">
               Ensure the API server is running with{" "}
-              <code className="rounded bg-red-100 px-1 py-0.5 font-mono">
+              <code className="rounded bg-red-100 px-1 py-0.5 font-mono dark:bg-red-900/60">
                 pnpm dev:api
               </code>{" "}
               and that{" "}
-              <code className="rounded bg-red-100 px-1 py-0.5 font-mono">
+              <code className="rounded bg-red-100 px-1 py-0.5 font-mono dark:bg-red-900/60">
                 CORS_ORIGIN
               </code>{" "}
               allows this origin.

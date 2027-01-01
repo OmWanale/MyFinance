@@ -128,7 +128,7 @@ function RecurringFormFields({ schedule, accounts, categories, onCancel, onSubmi
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</div>
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">{error}</div>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
@@ -288,14 +288,14 @@ export function RecurringPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
           <h2 className="text-2xl font-semibold tracking-tight text-foreground">Recurring Transactions</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Schedule repeating income and expenses with idempotent generation and missed-occurrence catch-up.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button variant="outline" onClick={handleProcessDue} disabled={isProcessing}>
             <RefreshCw className={isProcessing ? "animate-spin" : undefined} aria-hidden="true" />
             Run Due ({summary.dueCount})
@@ -307,17 +307,17 @@ export function RecurringPage() {
       </div>
 
       {processMessage && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{processMessage}</div>
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200">{processMessage}</div>
       )}
       {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{error}</span>
         </div>
       )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Card><CardHeader className="pb-2"><CardDescription>Active Schedules</CardDescription><CardTitle className="text-2xl tabular-nums">{summary.activeCount}</CardTitle></CardHeader></Card>
-        <Card><CardHeader className="pb-2"><CardDescription>Due Now</CardDescription><CardTitle className="text-2xl tabular-nums text-amber-700">{summary.dueCount}</CardTitle></CardHeader></Card>
+        <Card><CardHeader className="pb-2"><CardDescription>Due Now</CardDescription><CardTitle className="text-2xl tabular-nums text-amber-700 dark:text-amber-400">{summary.dueCount}</CardTitle></CardHeader></Card>
         <Card><CardHeader className="pb-2"><CardDescription>Paused</CardDescription><CardTitle className="text-2xl tabular-nums">{summary.pausedCount}</CardTitle></CardHeader></Card>
       </div>
 
@@ -344,7 +344,7 @@ export function RecurringPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  <span className={s.type === "INCOME" ? "text-base font-semibold tabular-nums text-emerald-700" : "text-base font-semibold tabular-nums text-red-700"}>
+                  <span className={s.type === "INCOME" ? "text-base font-semibold tabular-nums text-emerald-700 dark:text-emerald-400" : "text-base font-semibold tabular-nums text-red-700 dark:text-red-400"}>
                     {s.type === "INCOME" ? "+" : "-"}
                     {formatPaiseToInr(s.amountPaise)}
                   </span>

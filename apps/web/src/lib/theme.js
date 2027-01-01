@@ -49,12 +49,22 @@ export function applyTheme(theme = "light") {
   }
 }
 
+let themeTransitionTimer = null;
+
 export function saveAndApplyTheme(theme) {
   const normalized = VALID_THEMES.has(theme) ? theme : "light";
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, normalized);
   } catch {
     // Ignore storage errors (e.g., restricted browsing contexts)
+  }
+  if (typeof document !== "undefined") {
+    document.documentElement.classList.add("theme-switching");
+    if (themeTransitionTimer) clearTimeout(themeTransitionTimer);
+    themeTransitionTimer = setTimeout(() => {
+      document.documentElement.classList.remove("theme-switching");
+      themeTransitionTimer = null;
+    }, 240);
   }
   applyTheme(normalized);
 }

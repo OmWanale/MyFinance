@@ -11,7 +11,7 @@ const SheetPortal = DialogPrimitive.Portal;
 const SheetOverlay = React.forwardRef(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     className={cn(
-      "fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] transition-opacity",
+      "mf-overlay fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px]",
       className
     )}
     {...props}
@@ -27,7 +27,7 @@ const SheetContent = React.forwardRef(
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex h-full w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar shadow-xl focus:outline-none",
+          "mf-drawer fixed inset-y-0 left-0 z-50 flex h-full w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar shadow-xl focus:outline-none",
           className
         )}
         {...props}

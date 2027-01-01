@@ -157,14 +157,14 @@ export function LiabilitiesPage() {
       </div>
 
       {error && (
-        <div role="alert" className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
           <AlertCircle className="h-4 w-4 shrink-0" /> <span>{error}</span>
         </div>
       )}
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Card><CardHeader className="pb-2"><CardDescription>Total Outstanding</CardDescription><CardTitle className="text-xl tabular-nums text-red-700">{formatPaiseToInr(data.summary.totalOutstandingPaise)}</CardTitle></CardHeader></Card>
-        <Card><CardHeader className="pb-2"><CardDescription>Total Repaid</CardDescription><CardTitle className="text-xl tabular-nums text-emerald-700">{formatPaiseToInr(data.summary.totalRepaidPaise)}</CardTitle></CardHeader></Card>
+        <Card><CardHeader className="pb-2"><CardDescription>Total Outstanding</CardDescription><CardTitle className="text-xl tabular-nums text-red-700 dark:text-red-400">{formatPaiseToInr(data.summary.totalOutstandingPaise)}</CardTitle></CardHeader></Card>
+        <Card><CardHeader className="pb-2"><CardDescription>Total Repaid</CardDescription><CardTitle className="text-xl tabular-nums text-emerald-700 dark:text-emerald-400">{formatPaiseToInr(data.summary.totalRepaidPaise)}</CardTitle></CardHeader></Card>
         <Card><CardHeader className="pb-2"><CardDescription>Active Liabilities</CardDescription><CardTitle className="text-xl tabular-nums">{data.summary.activeCount}</CardTitle></CardHeader></Card>
       </div>
 
@@ -189,7 +189,7 @@ export function LiabilitiesPage() {
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div className="flex items-baseline justify-between tabular-nums">
-                    <span className="text-xl font-semibold text-red-700">{formatPaiseToInr(lib.outstandingPaise)}</span>
+                    <span className="text-xl font-semibold text-red-700 dark:text-red-400">{formatPaiseToInr(lib.outstandingPaise)}</span>
                     <span className="text-xs text-muted-foreground">of {formatPaiseToInr(lib.principalPaise)} principal</span>
                   </div>
                   <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="h-2.5 overflow-hidden rounded-full bg-muted">

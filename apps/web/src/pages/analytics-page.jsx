@@ -165,7 +165,7 @@ export function AnalyticsPage() {
       </div>
 
       {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{error}</span>
         </div>
       )}
@@ -175,8 +175,8 @@ export function AnalyticsPage() {
       ) : report ? (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Card><CardHeader className="pb-2"><CardDescription>Cash-Flow Income</CardDescription><CardTitle className="text-xl tabular-nums text-emerald-700">{formatPaiseToInr(report.cashFlowSummary.totalIncomePaise)}</CardTitle></CardHeader></Card>
-            <Card><CardHeader className="pb-2"><CardDescription>Cash-Flow Expenses</CardDescription><CardTitle className="text-xl tabular-nums text-red-700">{formatPaiseToInr(report.cashFlowSummary.totalExpensePaise)}</CardTitle></CardHeader></Card>
+            <Card><CardHeader className="pb-2"><CardDescription>Cash-Flow Income</CardDescription><CardTitle className="text-xl tabular-nums text-emerald-700 dark:text-emerald-400">{formatPaiseToInr(report.cashFlowSummary.totalIncomePaise)}</CardTitle></CardHeader></Card>
+            <Card><CardHeader className="pb-2"><CardDescription>Cash-Flow Expenses</CardDescription><CardTitle className="text-xl tabular-nums text-red-700 dark:text-red-400">{formatPaiseToInr(report.cashFlowSummary.totalExpensePaise)}</CardTitle></CardHeader></Card>
             <Card><CardHeader className="pb-2"><CardDescription>Net Savings</CardDescription><CardTitle className="text-xl tabular-nums">{formatPaiseToInr(report.cashFlowSummary.netSavingsPaise)}</CardTitle></CardHeader></Card>
             <Card><CardHeader className="pb-2"><CardDescription>Savings Rate</CardDescription><CardTitle className="text-xl tabular-nums">{report.cashFlowSummary.savingsRateDisplay}</CardTitle></CardHeader></Card>
           </div>
@@ -189,12 +189,12 @@ export function AnalyticsPage() {
               <CardContent className="grid grid-cols-2 gap-4 text-sm tabular-nums">
                 <div>
                   <p className="text-xs text-muted-foreground">Income Delta</p>
-                  <p className="text-lg font-semibold text-emerald-700">{formatPaiseToInr(report.monthOverMonth.incomeDeltaPaise)}</p>
+                  <p className="text-lg font-semibold text-emerald-700 dark:text-emerald-400">{formatPaiseToInr(report.monthOverMonth.incomeDeltaPaise)}</p>
                   <p className="text-xs text-muted-foreground">Prev: {formatPaiseToInr(report.monthOverMonth.previousIncomePaise)}</p>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Expense Delta</p>
-                  <p className="text-lg font-semibold text-red-700">{formatPaiseToInr(report.monthOverMonth.expenseDeltaPaise)}</p>
+                  <p className="text-lg font-semibold text-red-700 dark:text-red-400">{formatPaiseToInr(report.monthOverMonth.expenseDeltaPaise)}</p>
                   <p className="text-xs text-muted-foreground">Prev: {formatPaiseToInr(report.monthOverMonth.previousExpensePaise)}</p>
                 </div>
               </CardContent>
@@ -208,7 +208,7 @@ export function AnalyticsPage() {
                   <div className="h-44 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={yearlyData}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e4e4e7" />
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid)" />
                         <XAxis dataKey="year" tick={{ fontSize: 11 }} />
                         <YAxis
                           tickFormatter={formatCompactInrTick}
@@ -236,7 +236,7 @@ export function AnalyticsPage() {
                 <div className="h-72 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={monthlyData}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e4e4e7" />
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid)" />
                       <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                       <YAxis tickFormatter={formatCompactInrTick} tick={{ fontSize: 11 }} width={60} />
                       <Tooltip content={<ExactPaiseTooltip />} />
@@ -279,7 +279,7 @@ export function AnalyticsPage() {
                     {report.incomeByCategory.map((c) => (
                       <li key={c.name} className="flex items-center justify-between py-2.5 tabular-nums">
                         <span>{c.name} <span className="text-xs text-muted-foreground">({c.count})</span></span>
-                        <span className="font-medium text-emerald-700">{formatPaiseToInr(c.amountPaise)} <span className="ml-1 text-xs text-muted-foreground">{c.percentageDisplay}</span></span>
+                        <span className="font-medium text-emerald-700 dark:text-emerald-400">{formatPaiseToInr(c.amountPaise)} <span className="ml-1 text-xs text-muted-foreground">{c.percentageDisplay}</span></span>
                       </li>
                     ))}
                   </ul>
@@ -302,7 +302,7 @@ export function AnalyticsPage() {
                           <p className="truncate font-medium">{e.description}</p>
                           <p className="text-xs text-muted-foreground">{e.date} · {e.categoryName} · {e.accountName}</p>
                         </div>
-                        <span className="shrink-0 font-semibold tabular-nums text-red-700">{formatPaiseToInr(e.amountPaise)}</span>
+                        <span className="shrink-0 font-semibold tabular-nums text-red-700 dark:text-red-400">{formatPaiseToInr(e.amountPaise)}</span>
                       </li>
                     ))}
                   </ul>

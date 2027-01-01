@@ -16,10 +16,10 @@ function getTypeBadgeVariant(type) {
 function getAmountPresentation(tx) {
   const formatted = formatPaiseToInr(tx.amountPaise);
   if (tx.type === "INCOME") {
-    return { text: `+${formatted}`, className: "text-emerald-700" };
+    return { text: `+${formatted}`, className: "text-emerald-700 dark:text-emerald-400" };
   }
   if (tx.type === "EXPENSE") {
-    return { text: `-${formatted}`, className: "text-red-700" };
+    return { text: `-${formatted}`, className: "text-red-700 dark:text-red-400" };
   }
   return { text: formatted, className: "text-foreground" };
 }
@@ -31,8 +31,8 @@ export function TransactionTable({
   showActions = true
 }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full min-w-[700px] border-collapse text-left text-sm">
+    <div className="w-full overflow-x-auto rounded-xl border border-border bg-card">
+      <table className="w-full min-w-[680px] border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
             <th className="px-4 py-3">Date</th>

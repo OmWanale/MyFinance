@@ -248,14 +248,14 @@ export function TransactionsLedger({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0 flex-1">
           <h2 className="text-2xl font-semibold tracking-tight text-foreground">
             {title}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">{description}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
@@ -299,7 +299,7 @@ export function TransactionsLedger({
       </div>
 
       {!isLoading && !hasActiveAccounts && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
           Create an active account on the <strong>Accounts</strong> page before
           recording transactions.
         </div>
@@ -308,7 +308,7 @@ export function TransactionsLedger({
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>
@@ -320,7 +320,7 @@ export function TransactionsLedger({
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>Total Income (Filtered)</CardDescription>
-              <CardTitle className="text-2xl tabular-nums text-emerald-700">
+              <CardTitle className="text-2xl tabular-nums text-emerald-700 dark:text-emerald-400">
                 {formatPaiseToInr(totals.incomePaise)}
               </CardTitle>
             </CardHeader>
@@ -330,7 +330,7 @@ export function TransactionsLedger({
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>Total Expenses (Filtered)</CardDescription>
-              <CardTitle className="text-2xl tabular-nums text-red-700">
+              <CardTitle className="text-2xl tabular-nums text-red-700 dark:text-red-400">
                 {formatPaiseToInr(totals.expensePaise)}
               </CardTitle>
             </CardHeader>
@@ -347,8 +347,8 @@ export function TransactionsLedger({
       </div>
 
       <Card>
-        <CardContent className="grid gap-3 p-4 md:grid-cols-2 lg:grid-cols-6">
-          <div className="relative lg:col-span-2">
+        <CardContent className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-3 xl:grid-cols-6">
+          <div className="relative min-w-0 sm:col-span-2 lg:col-span-3 xl:col-span-2">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
@@ -432,7 +432,7 @@ export function TransactionsLedger({
             <option value="amountPaise:asc">Lowest amount</option>
           </Select>
 
-          <div className="flex items-center gap-2 lg:col-span-2">
+          <div className="flex min-w-0 flex-col gap-2 sm:col-span-2 sm:flex-row sm:items-center lg:col-span-2">
             <Input
               type="date"
               aria-label="Start date"
@@ -441,8 +441,11 @@ export function TransactionsLedger({
                 setStartDate(event.target.value);
                 setPage(1);
               }}
+              className="min-w-0"
             />
-            <span className="text-xs text-muted-foreground">to</span>
+            <span className="hidden text-xs text-muted-foreground sm:inline">
+              to
+            </span>
             <Input
               type="date"
               aria-label="End date"
@@ -451,6 +454,7 @@ export function TransactionsLedger({
                 setEndDate(event.target.value);
                 setPage(1);
               }}
+              className="min-w-0"
             />
           </div>
         </CardContent>

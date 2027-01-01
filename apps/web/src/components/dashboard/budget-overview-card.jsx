@@ -39,7 +39,7 @@ export function BudgetOverviewCard({ budgetOverview }) {
           {summary.nearLimitCount > 0 && (
             <Badge
               variant="outline"
-              className="border-amber-300 bg-amber-50 text-amber-800"
+              className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-200"
             >
               {summary.nearLimitCount} Near Limit
             </Badge>

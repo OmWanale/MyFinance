@@ -38,7 +38,7 @@ function CustomTooltip({ active, payload, label }) {
             <span className="h-2 w-2 rounded-full bg-emerald-600" />
             Income
           </span>
-          <span className="font-medium text-emerald-700">
+          <span className="font-medium text-emerald-700 dark:text-emerald-400">
             {formatPaiseToInr(row.incomePaise)}
           </span>
         </div>
@@ -47,7 +47,7 @@ function CustomTooltip({ active, payload, label }) {
             <span className="h-2 w-2 rounded-full bg-red-600" />
             Expenses
           </span>
-          <span className="font-medium text-red-700">
+          <span className="font-medium text-red-700 dark:text-red-400">
             {formatPaiseToInr(row.expensePaise)}
           </span>
         </div>
@@ -105,20 +105,20 @@ export function IncomeExpenseChart({ monthlySeries, rangeLabel }) {
                 <CartesianGrid
                   strokeDasharray="3 3"
                   vertical={false}
-                  stroke="#e4e4e7"
+                  stroke="var(--chart-grid)"
                 />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 12, fill: "#71717a" }}
+                  tick={{ fontSize: 12, fill: "var(--chart-axis)" }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
                   tickFormatter={formatCompactInrTick}
-                  tick={{ fontSize: 12, fill: "#71717a" }}
+                  tick={{ fontSize: 12, fill: "var(--chart-axis)" }}
                   axisLine={false}
                   tickLine={false}
-                  width={60}
+                  width={56}
                 />
                 <Tooltip
                   content={<CustomTooltip />}

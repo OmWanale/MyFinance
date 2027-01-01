@@ -71,7 +71,7 @@ export function WealthPlanningStrip({ refreshKey = 0 }) {
           </div>
           <div className="flex justify-between">
             <span>Liabilities</span>
-            <span className="font-medium text-red-700">
+            <span className="font-medium text-red-700 dark:text-red-400">
               {netWorth ? formatPaiseToInr(netWorth.totalLiabilitiesPaise) : "—"}
             </span>
           </div>
@@ -85,7 +85,7 @@ export function WealthPlanningStrip({ refreshKey = 0 }) {
               <PiggyBank className="h-3.5 w-3.5" aria-hidden="true" />
               Savings Goals
             </CardDescription>
-            <CardTitle className="mt-1 text-xl tabular-nums text-emerald-700">
+            <CardTitle className="mt-1 text-xl tabular-nums text-emerald-700 dark:text-emerald-400">
               {goalsSummary
                 ? formatPaiseToInr(goalsSummary.totalSavedPaise)
                 : "—"}
@@ -140,7 +140,7 @@ export function WealthPlanningStrip({ refreshKey = 0 }) {
             <span
               className={
                 upcomingCount > 0
-                  ? "font-medium text-amber-700"
+                  ? "font-medium text-amber-700 dark:text-amber-400"
                   : "font-medium text-foreground"
               }
             >

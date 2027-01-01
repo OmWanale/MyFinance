@@ -116,7 +116,7 @@ function GoalFormFields({ goal, accounts, onCancel, onSubmit }) {
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
           {error}
         </div>
       )}
@@ -207,7 +207,7 @@ function GoalEntryFields({ goal, accounts, onCancel, onSubmit }) {
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
           {error}
         </div>
       )}
@@ -445,9 +445,9 @@ export function SavingsPage() {
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e4e4e7" />
-                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#71717a" }} />
-                    <YAxis tickFormatter={formatCompactInrTick} tick={{ fontSize: 11, fill: "#71717a" }} width={56} />
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid)" />
+                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: "var(--chart-axis)" }} />
+                    <YAxis tickFormatter={formatCompactInrTick} tick={{ fontSize: 11, fill: "var(--chart-axis)" }} width={56} />
                     <Tooltip formatter={(val, _name, props) => formatPaiseToInr(props.payload.cumulativePaise)} />
                     <Area type="monotone" dataKey="cumulativeValue" stroke="#059669" fill="#059669" fillOpacity={0.15} />
                   </AreaChart>
@@ -477,7 +477,7 @@ export function SavingsPage() {
                         {entry.date}{entry.notes ? ` · ${entry.notes}` : ""}
                       </p>
                     </div>
-                    <span className={entry.type === "CONTRIBUTION" ? "font-semibold tabular-nums text-emerald-700" : "font-semibold tabular-nums text-red-700"}>
+                    <span className={entry.type === "CONTRIBUTION" ? "font-semibold tabular-nums text-emerald-700 dark:text-emerald-400" : "font-semibold tabular-nums text-red-700 dark:text-red-400"}>
                       {entry.type === "CONTRIBUTION" ? "+" : "-"}
                       {formatPaiseToInr(entry.amountPaise)}
                     </span>
@@ -518,14 +518,14 @@ export function SavingsPage() {
       </div>
 
       {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card><CardHeader className="pb-2"><CardDescription>Total Earmarked</CardDescription><CardTitle className="text-xl tabular-nums text-emerald-700">{formatPaiseToInr(summary.totalSavedPaise)}</CardTitle></CardHeader></Card>
+        <Card><CardHeader className="pb-2"><CardDescription>Total Earmarked</CardDescription><CardTitle className="text-xl tabular-nums text-emerald-700 dark:text-emerald-400">{formatPaiseToInr(summary.totalSavedPaise)}</CardTitle></CardHeader></Card>
         <Card><CardHeader className="pb-2"><CardDescription>Total Target</CardDescription><CardTitle className="text-xl tabular-nums">{formatPaiseToInr(summary.totalTargetPaise)}</CardTitle></CardHeader></Card>
         <Card><CardHeader className="pb-2"><CardDescription>Remaining</CardDescription><CardTitle className="text-xl tabular-nums">{formatPaiseToInr(summary.totalRemainingPaise)}</CardTitle></CardHeader></Card>
         <Card><CardHeader className="pb-2"><CardDescription>Active / Completed</CardDescription><CardTitle className="text-xl tabular-nums">{summary.activeCount} / {summary.completedCount}</CardTitle></CardHeader></Card>

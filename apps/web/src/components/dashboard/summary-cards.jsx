@@ -99,7 +99,7 @@ export function SummaryCards({ summary, rangeLabel }) {
               >
                 {card.value}
               </p>
-              <p className="truncate text-[11px] text-muted-foreground">
+              <p className="text-[11px] leading-snug text-muted-foreground">
                 {card.caption}
               </p>
             </CardContent>

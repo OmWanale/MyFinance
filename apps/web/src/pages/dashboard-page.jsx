@@ -166,16 +166,16 @@ export function DashboardPage() {
       />
 
       {error && (
-        <Card className="border-red-200 bg-red-50/70">
+        <Card className="border-red-200 bg-red-50/70 dark:border-red-900/70 dark:bg-red-950/40">
           <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
-            <div className="flex items-start gap-2 text-sm text-red-800">
+            <div className="flex items-start gap-2 text-sm text-red-800 dark:text-red-200">
               <AlertCircle
-                className="mt-0.5 h-4 w-4 shrink-0 text-red-600"
+                className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400"
                 aria-hidden="true"
               />
               <div>
                 <p className="font-medium">Could not load dashboard data</p>
-                <p className="text-red-700">{error}</p>
+                <p className="text-red-700 dark:text-red-300">{error}</p>
               </div>
             </div>
             <Button type="button" variant="outline" size="sm" onClick={handleRetry}>

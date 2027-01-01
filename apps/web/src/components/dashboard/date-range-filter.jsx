@@ -51,11 +51,11 @@ export function DateRangeFilter({
       </div>
 
       {preset === "custom" && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex min-w-0 items-center gap-2">
             <label
               htmlFor="dashboard-start-date"
-              className="text-xs font-medium text-muted-foreground"
+              className="w-10 shrink-0 text-xs font-medium text-muted-foreground sm:w-auto"
             >
               From
             </label>
@@ -66,13 +66,13 @@ export function DateRangeFilter({
               onChange={(event) =>
                 onCustomChange({ startDate: event.target.value, endDate })
               }
-              className="h-8 w-auto text-xs"
+              className="h-9 min-w-0 flex-1 text-xs sm:h-8 sm:w-auto sm:flex-none"
             />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <label
               htmlFor="dashboard-end-date"
-              className="text-xs font-medium text-muted-foreground"
+              className="w-10 shrink-0 text-xs font-medium text-muted-foreground sm:w-auto"
             >
               To
             </label>
@@ -83,7 +83,7 @@ export function DateRangeFilter({
               onChange={(event) =>
                 onCustomChange({ startDate, endDate: event.target.value })
               }
-              className="h-8 w-auto text-xs"
+              className="h-9 min-w-0 flex-1 text-xs sm:h-8 sm:w-auto sm:flex-none"
             />
           </div>
           {customError && (
